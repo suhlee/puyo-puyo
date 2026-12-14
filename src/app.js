@@ -486,7 +486,7 @@
     { ew: 0.250, eh: 0.300, lid: 0.00, pupil: 0.66, brow: 'angry', mouth: 'grin', blush: 0 },
     { ew: 0.265, eh: 0.325, lid: 0.04, pupil: 0.60, brow: null, mouth: 'open', blush: 1 },
     { ew: 0.240, eh: 0.250, lid: 0.44, pupil: 0.58, brow: null, mouth: 'calm', blush: 0 },
-    { ew: 0.250, eh: 0.300, lid: 0.00, pupil: 0.60, brow: null, mouth: 'open', blush: 1, squint: 1, sparkle: 1 },
+    { ew: 0.250, eh: 0.300, lid: 0.00, pupil: 0.60, brow: null, mouth: 'open', blush: 1, squint: 1, sparkle: 1, stars: 1 },
     { ew: 0.245, eh: 0.295, lid: 0.16, pupil: 0.64, brow: 'sly', mouth: 'smirk', blush: 0, sparkle: 1 }
   ];
 
@@ -543,6 +543,23 @@
     g.arc(cx + pr * 0.32, cy + pr * 0.26, Math.max(0.3, pr * 0.15), 0, Math.PI * 2);
     g.fillStyle = 'rgba(255,255,255,.55)';
     g.fill();
+  }
+
+  // 반짝이는 네 갈래 별
+  function sparkle(g, x, y, r, alpha) {
+    var a = r, b = r * 0.3;
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = 'rgba(255,255,255,' + alpha + ')';
+    g.beginPath();
+    g.moveTo(0, -a); g.lineTo(b, 0); g.lineTo(0, a); g.lineTo(-b, 0);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(-a, 0); g.lineTo(0, b); g.lineTo(a, 0); g.lineTo(0, -b);
+    g.closePath();
+    g.fill();
+    g.restore();
   }
 
   // 반쯤 감긴 눈꺼풀 — 몸통 색으로 위를 덮고 아래로 처지는 곡선을 남긴다
@@ -767,6 +784,12 @@
         g.stroke();
       }
     });
+
+    // 노랑: 이마 위에 반짝이는 별 (신난 표정)
+    if (f.stars) {
+      sparkle(g, -r * 0.44, -r * 0.52, Math.max(0.7, r * 0.11), 0.9);
+      sparkle(g, r * 0.46, -r * 0.44, Math.max(0.55, r * 0.085), 0.8);
+    }
 
     drawMouth(g, r, f.mouth);
   }
