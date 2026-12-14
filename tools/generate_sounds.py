@@ -2,7 +2,7 @@
 """뿌요뿌요 BGM·효과음 합성기.
 
 외부 음원 없이 numpy 로 직접 만든 칩튠(chiptune)을 ffmpeg 로 mp3 로 인코딩한다.
-- sounds/bgm.mp3      : 132 BPM, 12마디(21.8초) 이음매 없는 루프
+- sounds/bgm.mp3      : 140 BPM, 12마디(20.6초) FM+칩튠 아케이드 루프
 - sounds/rotate.mp3   : 회전
 - sounds/drop.mp3     : 착지
 - sounds/chain1..4.mp3: 연쇄 (음이 올라간다)
@@ -185,6 +185,14 @@ def swell(buf, center, dur=0.5, vol=0.12):
     place(buf, center - dur / 2, hp * win * vol)
 
 
+def soften(buf: np.ndarray, taps: int = 3) -> np.ndarray:
+    """아주 부드러운 로우패스 — 칩튠의 윗대역 찌르는 소리를 조금 눅인다."""
+    if taps <= 1:
+        return buf
+    k = np.ones(taps) / taps
+    return np.convolve(buf, k, mode="same")
+
+
 def normalize(buf, peak_db=-2.5):
     peak = np.max(np.abs(buf))
     if peak <= 1e-9:
@@ -221,58 +229,109 @@ def save_mp3(sig: np.ndarray, name: str, bitrate="128k"):
 
 
 # ---------------------------------------------------------------------- BGM
-BPM = 132
+# 16비트 아케이드 느낌: FM 사인(2 오퍼레이터) 리드 + 펄스 아르페지오 + 통통 튀는 베이스 + 드럼
+BPM = 140
 BEAT = 60 / BPM
 BAR = BEAT * 4
 SLOT = BEAT / 2  # 8분음표
 BARS = 12
-LOOP_LEN = BAR * BARS  # 21.818s
+LOOP_LEN = BAR * BARS  # 20.57s
 
 CHORDS = [
     (60, [60, 64, 67]),  # C
+    (55, [55, 59, 62]),  # G
     (57, [57, 60, 64]),  # Am
     (53, [53, 57, 60]),  # F
-    (55, [55, 59, 62]),  # G
+]
+PROGRESSION = [0, 1, 2, 3, 0, 1, 2, 3, 3, 1, 0, 0]
+
+# (마디, 8분음표 슬롯, 길이(슬롯), midi) — 4분의 4박, 한 마디에 8슬롯
+MELODY = [
+    # 1 C
+    (0, 0, 1, 76), (0, 1, 1, 79), (0, 2, 1, 84), (0, 3, 1, 79),
+    (0, 4, 2, 81), (0, 6, 1, 79), (0, 7, 1, 76),
+    # 2 G
+    (1, 0, 1, 74), (1, 1, 1, 79), (1, 2, 1, 83), (1, 3, 1, 79),
+    (1, 4, 2, 86), (1, 6, 1, 83), (1, 7, 1, 79),
+    # 3 Am
+    (2, 0, 1, 76), (2, 1, 1, 81), (2, 2, 1, 84), (2, 3, 1, 81),
+    (2, 4, 1, 79), (2, 5, 1, 81), (2, 6, 2, 84),
+    # 4 F
+    (3, 0, 1, 77), (3, 1, 1, 81), (3, 2, 1, 84), (3, 3, 1, 81),
+    (3, 4, 2, 79), (3, 6, 1, 77), (3, 7, 1, 74),
+    # 5 C
+    (4, 0, 1, 76), (4, 1, 1, 79), (4, 2, 1, 84), (4, 3, 1, 79),
+    (4, 4, 1, 81), (4, 5, 1, 84), (4, 6, 2, 88),
+    # 6 G
+    (5, 0, 1, 86), (5, 1, 1, 83), (5, 2, 1, 79), (5, 3, 1, 83),
+    (5, 4, 2, 86), (5, 6, 1, 88), (5, 7, 1, 86),
+    # 7 Am
+    (6, 0, 1, 84), (6, 1, 1, 81), (6, 2, 1, 79), (6, 3, 1, 81),
+    (6, 4, 4, 84),
+    # 8 F
+    (7, 0, 1, 81), (7, 1, 1, 79), (7, 2, 1, 77), (7, 3, 1, 74),
+    (7, 4, 4, 79),
+    # 9 F
+    (8, 0, 1, 77), (8, 1, 1, 81), (8, 2, 1, 84), (8, 3, 1, 86),
+    (8, 4, 1, 84), (8, 5, 1, 81), (8, 6, 1, 79), (8, 7, 1, 77),
+    # 10 G
+    (9, 0, 1, 79), (9, 1, 1, 83), (9, 2, 1, 86), (9, 3, 1, 88),
+    (9, 4, 1, 86), (9, 5, 1, 83), (9, 6, 1, 79), (9, 7, 1, 74),
+    # 11 C
+    (10, 0, 1, 76), (10, 1, 1, 79), (10, 2, 1, 84), (10, 3, 1, 88),
+    (10, 4, 1, 84), (10, 5, 1, 79), (10, 6, 1, 76), (10, 7, 1, 72),
+    # 12 C (다음 마디 첫 박으로 이어진다)
+    (11, 0, 1, 74), (11, 1, 1, 76), (11, 2, 1, 79), (11, 3, 1, 83),
+    (11, 4, 4, 84),
 ]
 
-# (마디, 8분음표 슬롯, 길이(슬롯), midi)
-MELODY = [
-    # 1
-    (0, 0, 1, 67), (0, 1, 1, 67), (0, 2, 1, 72), (0, 3, 1, 72),
-    (0, 4, 1, 74), (0, 5, 1, 72), (0, 6, 1, 71), (0, 7, 1, 67),
-    # 2
-    (1, 0, 1, 69), (1, 1, 1, 69), (1, 2, 1, 72), (1, 3, 1, 72),
-    (1, 4, 1, 76), (1, 5, 1, 74), (1, 6, 1, 72), (1, 7, 1, 69),
-    # 3
-    (2, 0, 1, 65), (2, 1, 1, 65), (2, 2, 1, 69), (2, 3, 1, 72),
-    (2, 4, 1, 72), (2, 5, 1, 69), (2, 6, 1, 65), (2, 7, 1, 69),
-    # 4
-    (3, 0, 1, 67), (3, 1, 1, 67), (3, 2, 1, 71), (3, 3, 1, 74),
-    (3, 4, 1, 74), (3, 5, 1, 71), (3, 6, 1, 67), (3, 7, 1, 71),
-    # 5
-    (4, 0, 1, 79), (4, 1, 1, 79), (4, 2, 1, 76), (4, 3, 1, 72),
-    (4, 4, 1, 74), (4, 5, 1, 76), (4, 6, 1, 74), (4, 7, 1, 72),
-    # 6
-    (5, 0, 1, 81), (5, 1, 1, 81), (5, 2, 1, 76), (5, 3, 1, 72),
-    (5, 4, 1, 76), (5, 5, 1, 74), (5, 6, 1, 72), (5, 7, 1, 69),
-    # 7
-    (6, 0, 1, 77), (6, 1, 1, 76), (6, 2, 1, 77), (6, 3, 1, 81),
-    (6, 4, 1, 79), (6, 5, 1, 77), (6, 6, 1, 76), (6, 7, 1, 72),
-    # 8
-    (7, 0, 1, 74), (7, 1, 1, 76), (7, 2, 1, 79), (7, 3, 1, 81),
-    (7, 4, 1, 79), (7, 5, 1, 76), (7, 6, 1, 74), (7, 7, 1, 71),
-    # 9
-    (8, 0, 1, 76), (8, 1, 1, 74), (8, 2, 1, 72), (8, 3, 1, 74),
-    (8, 4, 1, 76), (8, 5, 1, 79), (8, 6, 1, 81), (8, 7, 1, 79),
-    # 10
-    (9, 0, 1, 76), (9, 1, 1, 74), (9, 2, 2, 72), (9, 4, 2, 71),
-    # 11
-    (10, 0, 1, 69), (10, 1, 1, 72), (10, 2, 1, 77), (10, 3, 1, 81),
-    (10, 4, 1, 79), (10, 5, 1, 77), (10, 6, 1, 76), (10, 7, 1, 74),
-    # 12
-    (11, 0, 1, 74), (11, 1, 1, 76), (11, 2, 1, 74), (11, 3, 1, 71),
-    (11, 4, 2, 67), (11, 6, 2, 71),
-]
+
+def fm(
+    buf: np.ndarray,
+    start: float,
+    dur: float,
+    freq: float,
+    ratio: float = 2.0,
+    index: float = 2.6,
+    vol: float = 0.28,
+    attack: float = 0.004,
+    decay: float = 0.12,
+    sustain: float = 0.55,
+    release: float = 0.08,
+    mod_decay: float = 5.5,
+    vib_rate: float = 0.0,
+    vib_depth: float = 0.0,
+    detune: float = 0.0,
+) -> None:
+    """2 오퍼레이터 FM(사인 캐리어 + 사인 모듈레이터) — 16비트 FM 음색."""
+    n = int(dur * SR)
+    if n <= 0:
+        return
+    t = np.arange(n) / SR
+    f = np.full(n, float(freq))
+    if vib_depth:
+        f = f * (1 + vib_depth * np.sin(2 * np.pi * vib_rate * t + 0.7))
+    if detune:
+        f = f * 2 ** (detune / 1200)
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    mod = np.sin(ratio * phase) * index * np.exp(-t * mod_decay)
+    sig = np.sin(phase + mod)
+    e, rel_env = env(n, attack, decay, sustain, release)
+    sig = sig * e
+    sig = np.concatenate([sig, sig[-1] * rel_env])[: n + int(release * SR)]
+    place(buf, start, sig * vol)
+
+
+def bubble(buf: np.ndarray, start: float, freq: float = 300, vol: float = 0.3, dur: float = 0.085) -> None:
+    """물방울 '블룹' — 위에서 아래로 빠르게 떨어지는 음정 + 짧은 튀는 소리."""
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = freq * (1.0 + 1.7 * np.exp(-t * 62))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    body = np.sin(phase) + 0.10 * np.sign(np.sin(phase))
+    sig = body * np.exp(-t * (4.6 / dur * 0.5)) * np.minimum(1, t * 900)
+    click = rng.normal(0, 1, n) * np.exp(-t * 260) * 0.11
+    place(buf, start, (sig + click) * vol)
 
 
 def build_bgm() -> np.ndarray:
@@ -284,20 +343,21 @@ def build_bgm() -> np.ndarray:
     drums = np.zeros(n)
     bells = np.zeros(n)
 
-    # 리드 멜로디 (펄스파 + 살짝 디튠된 두 번째 성부)
+    # 리드 — FM 종(bell-like) 계열 + 펄스 보강. 한 음이 또렷하게 들리도록 짧게 끊는다
     for bar, slot, length, note in MELODY:
         start = bar * BAR + slot * SLOT
-        dur = length * SLOT * 0.92
+        dur = length * SLOT * 0.9
         f = midi(note)
-        tone(lead, start, dur, f, "pulse", vol=0.34, duty=0.32,
-             attack=0.004, decay=0.09, sustain=0.62, release=0.05,
-             vib_rate=5.2, vib_depth=0.004)
-        tone(lead, start, dur, f, "pulse", vol=0.11, duty=0.5,
-             attack=0.004, decay=0.09, sustain=0.55, release=0.05, detune=7)
+        fm(lead, start, dur, f, ratio=2.0, index=1.9, vol=0.30,
+           attack=0.003, decay=0.10, sustain=0.55, release=0.05, mod_decay=6.5,
+           vib_rate=5.6, vib_depth=0.0038)
+        # 같은 음을 살짝 디튠한 펄스로 겹쳐 칩튠의 밝기를 더한다
+        tone(lead, start, dur, f, "pulse", vol=0.10, duty=0.25,
+             attack=0.003, decay=0.09, sustain=0.45, release=0.05, detune=6)
 
-    # 화음 아르페지오 (16분음표)
+    # 화음 아르페지오 (16분음표) — 마디를 굴러가는 느낌
     for bar in range(BARS):
-        root, tones = CHORDS[bar % 4]
+        root, tones = CHORDS[PROGRESSION[bar]]
         base = bar * BAR
         pattern = [tones[0], tones[1], tones[2], tones[1]]
         for i in range(16):
@@ -305,60 +365,56 @@ def build_bgm() -> np.ndarray:
             if i % 4 == 3:
                 note = pattern[2] + 12
             start = base + i * (SLOT / 2)
-            tone(harm, start, SLOT / 2 * 0.7, midi(note), "triangle",
-                 vol=0.085 if i % 2 == 0 else 0.06,
-                 attack=0.003, decay=0.05, sustain=0.35, release=0.03)
+            tone(harm, start, SLOT / 2 * 0.72, midi(note), "pulse",
+                 vol=0.062 if i % 2 == 0 else 0.042, duty=0.18,
+                 attack=0.002, decay=0.045, sustain=0.3, release=0.03)
 
-    # 베이스 (옴파)
+    # 베이스 — 8분음표로 통통 튀고 두 번째 박마다 옥타브를 올린다
     for bar in range(BARS):
-        root, _ = CHORDS[bar % 4]
-        root -= 24
+        root = CHORDS[PROGRESSION[bar]][0] - 24
         base = bar * BAR
-        for beat in range(4):
-            note = root if beat % 2 == 0 else root + 7
-            tone(bass, base + beat * BEAT, BEAT * 0.8, midi(note), "pulse",
-                 vol=0.22, duty=0.5, attack=0.004, decay=0.07, sustain=0.5, release=0.04)
+        for slot in range(8):
+            note = root if slot % 4 < 2 else root + 12
+            if slot == 7:
+                note = root + 7
+            tone(bass, base + slot * SLOT, SLOT * 0.78, midi(note), "pulse",
+                 vol=0.19, duty=0.5, attack=0.003, decay=0.06, sustain=0.45, release=0.03)
 
-    # 드럼
+    # 드럼 — 4분의 4박 아케이드 비트
     for bar in range(BARS):
         base = bar * BAR
         for beat in range(4):
             if beat in (0, 2):
-                kick(drums, base + beat * BEAT, 0.48 if beat == 0 else 0.38)
+                kick(drums, base + beat * BEAT, 0.5 if beat == 0 else 0.4)
             if beat in (1, 3):
-                snare(drums, base + beat * BEAT, 0.17)
-            hat(drums, base + beat * BEAT + BEAT / 2, 0.055)
-            if beat in (1, 3):
-                hat(drums, base + beat * BEAT, 0.035)
-    # 마지막 마디 끝에 드럼 필 → 루프 처음으로 이어진다
-    fill = (BARS - 1) * BAR
+                snare(drums, base + beat * BEAT, 0.18)
+            hat(drums, base + beat * BEAT + BEAT / 2, 0.05)
+            if beat in (1, 3, 2):
+                hat(drums, base + beat * BEAT, 0.034)
+    # 필: 4마디·8마디 끝, 그리고 루프로 넘어가는 마지막 마디
+    for bar in (3, 7):
+        for i, off in enumerate([BEAT * 3.25, BEAT * 3.5, BEAT * 3.75]):
+            snare(drums, bar * BAR + off, 0.07 + i * 0.02)
     for i, off in enumerate([BEAT * 2.5, BEAT * 2.75, BEAT * 3, BEAT * 3.25, BEAT * 3.5, BEAT * 3.75]):
-        snare(drums, fill + off, 0.07 + i * 0.022)
+        snare(drums, (BARS - 1) * BAR + off, 0.06 + i * 0.024)
 
-    # 루프 경계를 덮는 패드(꼬리가 앞부분으로 접혀 이음매가 들리지 않는다)
-    root, _ = CHORDS[(BARS - 1) % 4]
-    for note in (root - 12, root, root + 7):
-        tone(harm, (BARS - 1) * BAR + BAR - BEAT, BEAT * 1.6, midi(note), "triangle",
-             vol=0.07, attack=0.03, decay=0.2, sustain=0.5, release=0.5)
-    # 루프 경계를 덮는 심벌 스웰(뒷부분이 접혀 첫 박자에 자연스럽게 깔린다)
-    swell(drums, LOOP_LEN, dur=0.6, vol=0.11)
-
-    # 4마디마다 반짝이는 벨 (루프 경계에도 살짝)
+    # 4마디마다 반짝이는 벨 (FM 종소리)
     for bar in (1, 3, 5, 7, 9, 11):
-        root, tones = CHORDS[bar % 4]
+        root, tones = CHORDS[PROGRESSION[bar]]
         for i, note in enumerate([tones[2] + 24, tones[1] + 24, tones[0] + 24]):
-            bell(bells, bar * BAR + i * SLOT / 2, midi(note), vol=0.07, dur=0.35)
+            fm(bells, bar * BAR + i * SLOT / 2, 0.30, midi(note),
+               ratio=3.5, index=3.2, vol=0.062, attack=0.002, decay=0.2,
+               sustain=0.0, release=0.12, mod_decay=9)
 
-    mix = lead * 1.0 + harm * 1.0 + bass * 0.9 + drums * 0.85 + bells * 0.9
-    mix = soft_clip(mix, 1.15)
+    mix = lead * 1.0 + harm * 1.0 + bass * 1.05 + drums * 0.9 + bells * 1.0
+    mix = soften(soft_clip(mix, 1.2), 3)
 
-    # 이음매 없는 루프: 꼬리를 앞부분에 접어 넣는다
+    # 이음매 없는 루프: 곡 끝의 꼬리를 앞부분에 접어 넣는다
     loop_n = int(LOOP_LEN * SR)
     head = mix[:loop_n].copy()
     tail = mix[loop_n:]
     head[: len(tail)] += tail
     head = normalize(head, -5.0)
-    # 이음매 점검(인코딩 전): 마지막 샘플과 첫 샘플의 이어진 정도
     seam = float(np.abs(head[0] - head[-1]))
     local = float(np.abs(np.diff(head)).mean())
     print(f"  BGM 이음매: 샘플 차이 {seam:.4f} / 평균 인접 차이 {local:.4f}")
@@ -387,25 +443,41 @@ def sfx_drop() -> np.ndarray:
 
 
 def sfx_chain(level: int) -> np.ndarray:
-    """level 1..4: 올라가는 아르페지오 + 마지막 반짝임(음이 높아진다)."""
-    roots = [72, 76, 79, 84]        # C5, E5, G5, C6
-    top = [88, 91, 96, 100]         # E6, G6, C7, E7
-    n_notes = 3 + level
-    dur = 0.055
-    total = 0.42 + level * 0.08
-    n = int((total + 0.5) * SR)
+    """터지는 맛: 통통 튀는 물방울 팝 몇 번 → 올라가는 차임 아르페지오 → 반짝이는 마무리.
+    단계가 올라갈수록 팝과 차임의 음이 높아진다."""
+    base = [72, 76, 79, 84][level - 1]          # 팝 기준음 (C5·E5·G5·C6)
+    top = [88, 91, 96, 100][level - 1]          # 마지막 종소리 (E6·G6·C7·E7)
+    pops = 2 + level
+    gap = 0.062
+    total = 0.46 + level * 0.07
+    n = int((total + 0.6) * SR)
     buf = np.zeros(n)
-    base = roots[level - 1]
-    scale = [0, 4, 7, 12, 16, 19, 24]
-    for i in range(n_notes):
-        note = base + scale[i % len(scale)]
-        tone(buf, i * dur, dur * 0.85, midi(note), "pulse", vol=0.26,
-             duty=0.3, attack=0.002, decay=0.03, sustain=0.5, release=0.04)
-    # 마지막 반짝임(가장 큰 소리 → 음정이 확실히 올라간다)
-    bell(buf, n_notes * dur, midi(top[level - 1]), vol=0.55, dur=0.45)
-    bell(buf, n_notes * dur, midi(top[level - 1] - 5), vol=0.18, dur=0.4)
-    noise_sweep(buf, 0, 0.18, vol=0.05)
-    return normalize(soft_clip(buf, 1.15), -2.5)
+
+    # 1) 물방울 팝 — 위로 올라가며 터진다
+    for i in range(pops):
+        note = base + [0, 4, 7, 12, 16, 19, 24][i % 7]
+        bubble(buf, i * gap, freq=midi(note) * 0.9, vol=0.30 - i * 0.012, dur=0.075)
+        # 팝 뒤에 짧은 FM '톡'
+        fm(buf, i * gap + 0.006, 0.055, midi(note + 12), ratio=2.0, index=1.5,
+           vol=0.13, attack=0.001, decay=0.03, sustain=0.2, release=0.03, mod_decay=12)
+
+    # 2) 올라가는 차임 아르페지오
+    chime_start = pops * gap
+    scale = [0, 4, 7, 12, 16]
+    for i in range(4):
+        note = base + 12 + scale[i]
+        fm(buf, chime_start + i * 0.058, 0.22, midi(note), ratio=3.5, index=1.9,
+           vol=0.20, attack=0.002, decay=0.16, sustain=0.0, release=0.10, mod_decay=8)
+
+    # 3) 마무리 종소리 — 이 소리가 가장 크다(단계별 음정 확인 기준)
+    end = chime_start + 4 * 0.058
+    fm(buf, end, 0.55, midi(top), ratio=2.0, index=1.7,
+       vol=0.62, attack=0.002, decay=0.28, sustain=0.0, release=0.20, mod_decay=5)
+    fm(buf, end, 0.45, midi(top + 12), ratio=2.0, index=1.2,
+       vol=0.16, attack=0.002, decay=0.25, sustain=0.0, release=0.16, mod_decay=7)
+    bell(buf, end, midi(top - 5), vol=0.16, dur=0.4)
+    noise_sweep(buf, 0, 0.14, vol=0.045)
+    return normalize(soften(soft_clip(buf, 1.15), 3), -2.5)
 
 
 def sfx_ojama() -> np.ndarray:
@@ -455,7 +527,7 @@ def main():
         save_mp3(sfx_chain(lv), f"chain{lv}")
     save_mp3(sfx_ojama(), "ojama")
     save_mp3(sfx_gameover(), "gameover")
-    print(f"  BGM 길이: {LOOP_LEN:.2f}s (132 BPM · {BARS}마디)")
+    print(f"  BGM 길이: {LOOP_LEN:.2f}s ({BPM} BPM · {BARS}마디)")
 
 
 if __name__ == "__main__":

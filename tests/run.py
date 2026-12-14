@@ -107,11 +107,21 @@ def run_page():
     check("파티클 코드", lambda: has("particles") or has("particle"))
     check("뿌요 눈 그리기", lambda: has("drawEyes") or has("eyes"))
     check("연결 브리지 그리기", lambda: has("bridge") or has("drawBridges"))
+    check("물방울(티어드롭) 실루엣", lambda: has("puyoPath") and has("taper"))
+    check("색마다 다른 표정 5종", lambda: _faces(html))
+    check("밝은 하늘·구름·초원 배경", lambda: (has("--sky-1"), has("--meadow-mid"), has("cloudDrift")))
+    check("밝은/어두운 모드 모두 대응", lambda: has("prefers-color-scheme: dark") and has("--card-bg"))
     check("게임오버 처리", lambda: _has_any(html, ["gameover", "게임오버", "endGame"]))
     check("9개 사운드 모두 참조", lambda: _all_sounds(html))
     check("외부 링크 최소화(링크 0개)", lambda: html.count("<a ") == 0)
     check("html 파일 크기 60KB 이상(게임 포함)", lambda: os.path.getsize(os.path.join(ROOT, "index.html")) > 60000)
     check("sounds/ 폴더에 9개 파일", lambda: _sounds_exist())
+
+
+def _faces(html):
+    for key in ("brow: 'angry'", "squint: 1", "lid: 0.44", "mouth: 'smirk'", "mouth: 'open'"):
+        assert key in html, f"표정 키 없음: {key}"
+    assert html.count("var FACE = [") == 1, "FACE 표정표 없음"
 
 
 def _no_match(html, needles):
@@ -217,6 +227,34 @@ def run_audio():
         return freqs
 
     check("chain1→4 음정이 올라간다", chain_pitch)
+
+    def bgm_tempo():
+        import numpy as np  # noqa: PLC0415
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            wav = tmp.name
+        try:
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", os.path.join(sdir, "bgm.mp3"),
+                 "-ac", "1", "-ar", "44100", wav],
+                check=True, capture_output=True,
+            )
+            import wave
+            with wave.open(wav, "rb") as w:
+                n = w.getnframes()
+                data = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float64) / 32768.0
+        finally:
+            os.unlink(wav)
+        hop = int(0.01 * 44100)
+        env = np.array([np.sqrt((data[i:i + hop] ** 2).mean()) for i in range(0, len(data) - hop, hop)])
+        env = env - env.mean()
+        ac = np.correlate(env, env, "full")[len(env) - 1:]
+        ac = ac / ac[0]
+        lo, hi = int(0.2 / 0.01), int(1.0 / 0.01)
+        lag = int(np.argmax(ac[lo:hi])) + lo
+        bpm = 60.0 / max(0.01, lag * 0.01)
+        assert 132 <= bpm <= 148, f"BGM 비트가 {bpm:.0f} BPM (140 근처여야 함)"
+
+    check("BGM이 140 BPM 근처", bgm_tempo)
 
     def mono_ok():
         for s in SOUNDS:
