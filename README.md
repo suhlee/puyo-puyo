@@ -165,7 +165,7 @@ python3 tools/build.py
 ## 테스트
 
 ```bash
-python3 tests/run.py        # 202개 검사 (규칙 60 · 페이지 47 · API 23 · 대전 흐름 62 · 사운드 6)
+python3 tests/run.py        # 202개 검사 (규칙 60 · 페이지 51 · API 23 · 대전 흐름 62 · 사운드 6)
 python3 tests/test_app.py   # backend API 만
 python3 tests/battle_flow.py# 페이지 JS 두 벌로 대전 한 판 (브라우저 불필요)
 python3 tools/e2e.py        # 실제 브라우저에서 무작위 플레이·연쇄·AI 대전·게임오버 점검
