@@ -106,6 +106,13 @@ def run_page():
     check("방해뿌요 경고 표시", lambda: _has_any(html, ["방해", "ojama"]))
     check("AI 대전 모드", lambda: _has_any(html, ["AI 대전", "vs"]))
     check("4색/5색 선택", lambda: (has("4색"), has("5색")))
+    check("난이도: 낙하 속도 느림/보통/빠름", lambda: (has("낙하 속도"), has('data-cmd="speed:'), has("'slow'"), has("'normal'"), has("'fast'")))
+    check("난이도: AI 난이도 선택", lambda: (has("AI 난이도"), has('data-cmd="diff:'), has("'easy'"), has("'hard'")))
+    check("설정 저장(localStorage: 색상·속도·난이도·방해뿌요)", lambda: _settings_saved(html))
+    check("방해뿌요 ON/OFF 옵션(AI 대전·피클 대전 로비)",
+          lambda: (has('data-cmd="ojama:'), has('data-bcmd="ojama:on"'), has('data-bcmd="ojama:off"')))
+    check("상단 HUD 방해뿌요 규칙 배지", lambda: (has('id="ojamaChip"'), has("renderOjamaChip")))
+    check("대기 화면 방 규칙(방해뿌요 ON/OFF) 표시", lambda: (has('id="btMode"'), has("순수 점수")))
     check("점수 어택 모드", lambda: _has_any(html, ["스코어", "score"]))
     check("localStorage 저장(최고점/설정)", lambda: has("localStorage"))
     check("파티클 코드", lambda: has("particles") or has("particle"))
@@ -153,6 +160,12 @@ def _routes():
         assert route in src, f"app.py 에 {route} 라우트 없음"
     assert "X-User" in src, "X-User 사용자 구분 없음"
     assert "sqlite3" in src, "SQLite 저장 없음"
+    assert "clean_ojama" in src and "ojama" in src, "app.py 방해뿌요 ON/OFF 옵션 없음"
+
+
+def _settings_saved(html):
+    for key in ("puyo.colors", "puyo.speed", "puyo.difficulty", "puyo.ojama"):
+        assert key in html, f"{key} 저장 없음"
 
 
 def _faces(html):

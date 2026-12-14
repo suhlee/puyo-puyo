@@ -190,6 +190,82 @@ def main() -> None:
         check("위험 안내가 한 번 뜸", d.eval("__PUYO__.dangerNoted") is True)
         check("위험해도 렌더 오류 없음", d.errors() == [], d.errors()[:2])
 
+        print("[9] 난이도·방해뿌요 설정(메뉴)")
+        d.eval("window.PuyoGame.showMenu()")
+        d.pump(40)
+        menu = d.overlay()
+        check("메뉴에 낙하 속도 선택", "낙하 속도" in menu and 'data-cmd="speed:slow"' in menu and 'data-cmd="speed:fast"' in menu, menu[:120])
+        check("메뉴에 색상 수 4색/5색", 'data-cmd="colors:4"' in menu and 'data-cmd="colors:5"' in menu)
+        check("혼자 하기에는 AI 난이도·방해뿌요 없음", 'data-cmd="diff:hard"' not in menu and 'data-cmd="ojama:off"' not in menu)
+        check("AI 대전 메뉴에 AI 난이도", d.dcmd("mode:vs") == "ok" and 'data-cmd="diff:hard"' in d.overlay())
+        check("AI 대전 메뉴에 방해뿌요 ON/OFF", 'data-cmd="ojama:on"' in d.overlay() and 'data-cmd="ojama:off"' in d.overlay())
+        d.dcmd("speed:slow")
+        check("속도 선택이 기기에 저장", d.eval("localStorage.getItem('puyo.speed')") == "slow")
+        d.dcmd("colors:5")
+        check("색상 선택이 기기에 저장", d.eval("localStorage.getItem('puyo.colors')") == "5")
+        d.dcmd("diff:hard")
+        check("AI 난이도가 기기에 저장", d.eval("localStorage.getItem('puyo.difficulty')") == "hard")
+        ms_slow = d.eval("window.PuyoGame.speedMs()")
+        d.dcmd("speed:fast")
+        ms_fast = d.eval("window.PuyoGame.speedMs()")
+        d.dcmd("speed:normal")
+        ms_normal = d.eval("window.PuyoGame.speedMs()")
+        print("    낙하 간격 느림/보통/빠름:", ms_slow, ms_normal, ms_fast)
+        check("느림 > 보통 > 빠름 (실제 낙하 간격)", ms_slow > ms_normal > ms_fast, (ms_slow, ms_normal, ms_fast))
+
+        print("[10] AI 대전 — 방해뿌요 OFF 면 순수 점수 대결")
+
+        def chain_setup():
+            d.eval("""
+              (function(){ var C = __PUYO_CORE__, S = __PUYO__;
+                S.board = C.createBoard(); S.anim = null; S.turn = null;
+                S.pending = 0; S.score = 0; S.chainBest = 0;
+                if (S.ai) { S.ai.pending = 0; S.ai.think = 999999; S.ai.timer = 0; }
+                for (var r = 9; r <= 12; r++) S.board[r][0] = 0;
+                for (var r = 6; r <= 8; r++) S.board[r][0] = 1;
+                for (var r = 3; r <= 5; r++) S.board[r][0] = 2;
+                S.board[12][1] = 0; S.board[11][1] = 1; S.board[10][1] = 2;
+                S.pair = C.makePair(5, 2, 0, 3, 3); S.pairY = 2;
+              })()
+            """)
+
+        d.dcmd("ojama:off")
+        check("방해뿌요 끄기가 저장", d.eval("localStorage.getItem('puyo.ojama')") == "0")
+        check("AI 대전 시작", d.dcmd("start") == "ok")
+        d.pump(200)
+        chain_setup()
+        d.key(" ")
+        d.pump(3000)
+        g_off = d.game()
+        print("    OFF — 연쇄:", g_off["chain"], "/ 내 예고:", g_off["pending"], "/ AI 예고:", d.eval("__PUYO__.ai.pending"))
+        check("OFF: 연쇄는 그대로 터짐", g_off["chain"] >= 2, g_off["chain"])
+        check("OFF: 내 판에 방해뿌요가 오지 않음", g_off["pending"] == 0, g_off["pending"])
+        check("OFF: AI 에게도 방해뿌요가 가지 않음", d.eval("__PUYO__.ai.pending") == 0, d.eval("__PUYO__.ai.pending"))
+
+        d.eval("window.PuyoGame.showMenu()")
+        d.dcmd("ojama:on")
+        check("AI 대전 시작(켜기)", d.dcmd("start") == "ok")
+        d.pump(200)
+        chain_setup()
+        d.key(" ")
+        d.pump(3000)
+        sent = d.eval("__PUYO__.ai.pending")
+        print("    ON — 연쇄:", d.game()["chain"], "/ AI 에게 간 방해:", sent)
+        check("ON: 연쇄하면 AI 에게 방해뿌요가 감", sent > 0, sent)
+        d.eval("window.PuyoGame.showMenu()")
+
+        print("[11] 다시 열어도 설정이 남아 있다")
+        pre = ("localStorage.setItem('puyo.colors','5');"
+               "localStorage.setItem('puyo.speed','fast');"
+               "localStorage.setItem('puyo.difficulty','normal');"
+               "localStorage.setItem('puyo.ojama','0');")
+        d2 = Device("solo-reload", backend, env_js, script_blocks(), pre=pre)
+        check("다시 열어도 5색", d2.eval("__PUYO__.colorCount") == 5, d2.eval("__PUYO__.colorCount"))
+        check("다시 열어도 빠른 낙하", d2.eval("__PUYO__.speed") == "fast", d2.eval("__PUYO__.speed"))
+        check("다시 열어도 AI 난이도 보통", d2.eval("__PUYO__.difficulty") == "normal", d2.eval("__PUYO__.difficulty"))
+        check("다시 열어도 방해뿌요 OFF", d2.eval("__PUYO__.ojamaOn") is False, d2.eval("__PUYO__.ojamaOn"))
+        check("다시 연 페이지도 오류 없음", d2.errors() == [], d2.errors()[:2])
+
         print("\n페이지 오류 점검")
         check("실행 중 페이지 오류 없음", d.errors() == [], d.errors()[:3])
     finally:

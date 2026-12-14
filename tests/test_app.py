@@ -62,18 +62,18 @@ class BattleApiTest(unittest.TestCase):
         res = self.client.post(path, json=body or {}, headers={"X-User": user})
         return res.get_json(), res.status_code
 
-    def pair(self, host="u-host", guest="u-guest", colors=4):
+    def pair(self, host="u-host", guest="u-guest", colors=4, ojama=1):
         """방을 만들고 두 사람이 들어간 상태."""
-        data, status = self.post(host, "/api/room/create", {"name": "수형", "colors": colors})
+        data, status = self.post(host, "/api/room/create", {"name": "수형", "colors": colors, "ojama": ojama})
         self.assertEqual(status, 200, data)
         code = data["room"]
         data, status = self.post(guest, "/api/room/join", {"code": code, "name": "지은"})
         self.assertEqual(status, 200, data)
         return code
 
-    def start(self, host="u-host", guest="u-guest"):
+    def start(self, host="u-host", guest="u-guest", ojama=1):
         """둘 다 준비 → 카운트다운 → 첫 sync 로 대전 중."""
-        self.pair(host, guest)
+        self.pair(host, guest, ojama=ojama)
         self.post(host, "/api/room/ready", {"ready": 1})
         data, _ = self.post(guest, "/api/room/ready", {"ready": 1})
         self.assertEqual(data["phase"], "countdown", data)
@@ -325,6 +325,65 @@ class BattleApiTest(unittest.TestCase):
     def test_name_is_trimmed_and_capped(self):
         data, _ = self.post("u-host", "/api/room/create", {"name": "  " + "가" * 40, "colors": 4})
         self.assertEqual(len(data["me"]["name"]), self.mod.NAME_MAX)
+
+    # ---------------------------------------------------- 방해뿌요 ON/OFF
+    def test_room_defaults_to_ojama_on(self):
+        data, _ = self.post("u-host", "/api/room/create", {"name": "수형"})
+        self.assertEqual(data["ojama"], 1)
+        data, _ = self.post("u-other", "/api/room/create", {"name": "수형", "ojama": "nope"})
+        self.assertEqual(data["ojama"], 1, "알 수 없는 값이면 기본 ON")
+
+    def test_create_room_with_ojama_off(self):
+        data, _ = self.post("u-host", "/api/room/create", {"name": "수형", "colors": 4, "ojama": 0})
+        self.assertEqual(data["ojama"], 0)
+        code = data["room"]
+        data, status = self.post("u-guest", "/api/room/join", {"code": code, "name": "지은"})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["ojama"], 0, "참가한 사람도 이 방의 규칙을 받는다")
+
+    def test_off_room_swallows_attacks(self):
+        self.start(ojama=0)
+        data, _ = self.post("u-host", "/api/room/sync", {
+            "board": empty_board(), "score": 800,
+            "attacks": [{"id": "host:1", "units": 7}, {"id": "host:2", "units": 5}],
+        })
+        self.assertEqual(data["ojama"], 0)
+        self.assertEqual(data["me"]["sent"], 0, "OFF 방에서는 방해뿌요를 보내지 않는다")
+        self.assertEqual(data["opp"]["incoming"], 0)
+        seen, _ = self.get("u-guest", "/api/room/state")
+        self.assertEqual(seen["me"]["incoming"], 0, "상대에게도 예고가 쌓이지 않는다")
+
+    def test_on_room_still_exchanges_attacks(self):
+        self.start(ojama=1)
+        data, _ = self.post("u-host", "/api/room/sync", {
+            "board": empty_board(), "score": 800, "attacks": [{"id": "host:1", "units": 6}],
+        })
+        self.assertEqual(data["opp"]["incoming"], 6)
+        self.assertEqual(data["me"]["sent"], 6)
+
+    def test_off_room_still_ends_the_battle(self):
+        self.start(ojama=0)
+        data, _ = self.post("u-host", "/api/room/sync", {
+            "board": board_with([(1, 2, "b")]), "score": 3000, "over": 1,
+        })
+        self.assertEqual(data["phase"], "over")
+        self.assertEqual(data["result"]["winner"], "opp")
+
+    def test_quick_match_keeps_ojama_rules_apart(self):
+        first, _ = self.post("u-a", "/api/room/quick", {"name": "A", "colors": 4, "ojama": 0})
+        self.assertEqual(first["ojama"], 0)
+        other, _ = self.post("u-b", "/api/room/quick", {"name": "B", "colors": 4, "ojama": 1})
+        self.assertNotEqual(other["room"], first["room"], "규칙이 다른 사람과는 짝지어지지 않는다")
+        same, _ = self.post("u-c", "/api/room/quick", {"name": "C", "colors": 4, "ojama": 0})
+        self.assertEqual(same["room"], first["room"])
+        self.assertEqual(same["seats"], 2)
+
+    def test_rematch_keeps_ojama_rule(self):
+        self.start(ojama=0)
+        self.post("u-host", "/api/room/sync", {"board": empty_board(), "over": 1})
+        data, _ = self.post("u-guest", "/api/room/rematch", {})
+        self.assertEqual(data["ojama"], 0)
+        self.assertEqual(data["phase"], "waiting")
 
 
 if __name__ == "__main__":

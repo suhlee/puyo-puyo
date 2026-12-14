@@ -65,13 +65,15 @@ def script_blocks() -> list[str]:
 class Device:
     """한 사람의 폰 화면 — quickjs 컨텍스트 하나."""
 
-    def __init__(self, user: str, backend, env_js: str, blocks: list[str]):
+    def __init__(self, user: str, backend, env_js: str, blocks: list[str], pre: str | None = None):
         self.user = user
         self.backend = backend
         self.ctx = quickjs.Context()
         self.ctx.add_callable("__http", self.http)
         self.ctx.add_callable("__sleep", lambda ms: time.sleep(max(0, ms) / 1000.0))
         self.ctx.eval(env_js)
+        if pre:
+            self.ctx.eval(pre)      # 페이지 스크립트보다 먼저 — 저장된 설정에서 시작하는지 보려고
         for block in blocks:
             self.ctx.eval(block)
 
@@ -315,6 +317,85 @@ def main() -> None:
         check("B: 상대 기권으로 승리", bool(b.state()["result"]) and b.state()["result"]["winner"] == "me",
               b.state()["result"])
         check("B: 승리 카드", "이겼다!" in b.overlay(), b.overlay()[:120])
+
+        print("[10] 방해뿌요 OFF 방 — 순수 점수 대결")
+        c = Device("player-c", backend, env_js, blocks)
+        e = Device("player-e", backend, env_js, blocks)
+        c.frames(2)
+        e.frames(2)
+        check("C: 피클 대전 로비 열기", c.dcmd("mode:remote") == "ok" and "방 만들기" in c.overlay())
+        c.pump(150)
+        check("C: 로비에 방해뿌요 ON/OFF 선택",
+              'data-bcmd="ojama:on"' in c.overlay() and 'data-bcmd="ojama:off"' in c.overlay())
+        check("C: 처음엔 방해뿌요 ON", c.state()["ojama"] == 1, c.state().get("ojama"))
+        check("C: 끄기 누르기", c.bcmd("ojama:off") == "ok")
+        check("C: 방해뿌요 OFF 로 바뀜", c.state()["ojama"] == 0, c.state().get("ojama"))
+        check("C: 끈 설정도 기기에 저장", c.eval("localStorage.getItem('puyo.ojama')") == "0")
+        c.fill("btName", "수형")
+        check("C: OFF 방 만들기", c.bcmd("create") == "ok")
+        c.pump(400)
+        code2 = c.text("btRoom").strip()
+        print("    OFF 방 코드:", code2)
+        check("C: 4자리 방 코드", bool(re.fullmatch(r"[A-Z0-9]{4}", code2)), code2)
+        check("C: 대기 화면에 순수 대결 표시", "순수" in c.text("btMode"), c.text("btMode"))
+        raw = json.loads(c.http("GET", "api/room/state", ""))
+        check("서버가 방해뿌요 OFF 로 기억", raw.get("ojama") == 0, raw.get("ojama"))
+
+        e.dcmd("mode:remote")
+        e.pump(150)
+        e.fill("btName", "지은")
+        e.fill("btCode", code2)
+        check("E: OFF 방에 참가", e.bcmd("join") == "ok")
+        e.pump(300)
+        check("E: 대기 화면에 이 방의 규칙(OFF)", "순수" in e.text("btMode"), e.text("btMode"))
+
+        c.bcmd("ready")
+        c.pump(300)
+        e.bcmd("ready")
+        e.pump(400)
+        c.pump(4200)
+        e.pump(1400)
+        check("C: 대전 시작", c.game()["phase"] == "playing", c.game()["phase"])
+        check("E: 대전 시작", e.game()["phase"] == "playing", e.game()["phase"])
+        check("C: 상단 HUD 에 방해 OFF 배지", c.hidden("ojamaChip") is False and "OFF" in c.text("ojamaChip"), c.text("ojamaChip"))
+        check("E: 상단 HUD 에도 OFF 배지", e.hidden("ojamaChip") is False and "OFF" in e.text("ojamaChip"), e.text("ojamaChip"))
+
+        c.eval("""
+          (function(){
+            var C = __PUYO_CORE__, S = __PUYO__;
+            S.board = C.createBoard(); S.anim = null; S.turn = null;
+            for (var r = 9; r <= 12; r++) S.board[r][0] = 0;
+            for (var r = 6; r <= 8; r++) S.board[r][0] = 1;
+            for (var r = 3; r <= 5; r++) S.board[r][0] = 2;
+            S.board[12][1] = 0; S.board[11][1] = 1; S.board[10][1] = 2;
+            S.pair = C.makePair(5, 2, 0, 3, 3); S.pairY = 2;
+          })()
+        """)
+        c.key(" ")
+        c.pump(3000)
+        c.pump(1200)
+        e.pump(1600)
+        st_c = c.state()
+        st_e = e.state()
+        print("    C 연쇄:", c.game()["chain"], "/ 보낸 방해:", st_c["me"]["sent"], "/ E 예고:", st_e["me"]["incoming"])
+        check("C: OFF 방에서도 연쇄는 터짐", c.game()["chain"] >= 2, c.game()["chain"])
+        check("C: 보낸 방해뿌요 0", st_c["me"]["sent"] == 0, st_c["me"]["sent"])
+        check("E: 예고 0 (서버)", st_e["me"]["incoming"] == 0, st_e["me"]["incoming"])
+        check("E: 예고 0 (화면)", e.game()["pending"] == 0, e.game()["pending"])
+        check("E: 😈 예고 배지 숨김", e.hidden("ojamaWarn") is True)
+
+        print("[11] OFF 방에서도 승패는 가린다")
+        c.eval("""
+          (function(){ var C = __PUYO_CORE__, S = __PUYO__;
+            for (var col = 0; col < 6; col++) for (var r = 1; r < 13; r++) S.board[r][col] = (r * 2 + col) % 4;
+            S.pair = C.makePair(2, 2, 0, 0, 0); S.pairY = 2; })()
+        """)
+        c.key(" ")
+        c.pump(2600)
+        e.pump(2200)
+        check("C: 판이 차서 패배 카드", "아쉽다!" in c.overlay(), c.overlay()[:100])
+        check("E: 승리 카드", "이겼다!" in e.overlay(), e.overlay()[:100])
+        check("C: 방해뿌요 OFF 방에서도 오류 없음", c.errors() == [] and e.errors() == [], c.errors()[:2] + e.errors()[:2])
 
         print("\n페이지 오류 점검")
         for tag, dev in (("A", a), ("B", b)):

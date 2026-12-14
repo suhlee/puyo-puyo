@@ -21,6 +21,13 @@
   ];
   var OJAMA_PAL = { light: '#d3dce8', mid: '#8b98ac', deep: '#3f4a5c', rim: 'rgba(15,25,45,.45)' };
 
+  // 낙하 속도 — 난이도 조절. 레벨이 오를수록 여기서 한 번 더 빨라진다.
+  var SPEEDS = {
+    slow: { label: '느림', sub: '아이와 천천히', factor: 1.38, min: 170, max: 1150 },
+    normal: { label: '보통', sub: '기본 속도', factor: 1.0, min: 130, max: 800 },
+    fast: { label: '빠름', sub: '숙련자용', factor: 0.66, min: 85, max: 640 }
+  };
+
   /* ------------------------------------------------------------------ DOM */
   var boardCanvas = $('board');
   var nextCanvas = $('nextCanvas');
@@ -39,6 +46,9 @@
     mode: 'solo',
     colorCount: 4,
     difficulty: 'easy',
+    speed: 'normal',
+    ojamaOn: true,          // AI 대전에서 방해뿌요 주고받기 (내 설정)
+    battleOjama: true,      // 지금 하고 있는 피클 대전 방의 규칙 (방장이 정한다)
     board: null,
     pair: null,
     queue: [],
@@ -72,6 +82,27 @@
   };
 
   try { S.best = parseInt(localStorage.getItem('puyo.best') || '0', 10) || 0; } catch (e) { S.best = 0; }
+
+  /* 설정(색상 수·속도·AI 난이도·방해뿌요)은 기기에 저장해 다음 실행에도 그대로 쓴다 */
+  function saveSetting(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch (e) {}
+  }
+
+  function loadSettings() {
+    var colors = 0, speed = '', diff = '', ojama = null;
+    try {
+      colors = parseInt(localStorage.getItem('puyo.colors') || '', 10);
+      speed = localStorage.getItem('puyo.speed') || '';
+      diff = localStorage.getItem('puyo.difficulty') || '';
+      ojama = localStorage.getItem('puyo.ojama');
+    } catch (e) {}
+    S.colorCount = colors === 5 ? 5 : 4;
+    S.speed = SPEEDS[speed] ? speed : 'normal';
+    S.difficulty = (diff === 'normal' || diff === 'hard') ? diff : 'easy';
+    S.ojamaOn = ojama === null ? true : ojama === '1';
+  }
+
+  loadSettings();
 
   var SPRITES = {};
   var FACES = {};
@@ -1536,10 +1567,33 @@
     }
   }
 
+  // 상단 HUD 의 방해뿌요 규칙 배지 — 피클 대전 방이 ON 인지 OFF(순수 대결)인지 또렷하게
+  function renderOjamaChip() {
+    var el = $('ojamaChip');
+    if (!el) return;
+    var onScreen = S.mode === 'remote' &&
+      (S.phase === 'ready' || S.phase === 'playing' || S.phase === 'paused');
+    if (!onScreen) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = S.battleOjama ? '😈 방해 ON' : '😈 방해 OFF';
+    el.title = S.battleOjama
+      ? '이 방은 방해뿌요 켜짐 — 연쇄로 서로 공격해요'
+      : '이 방은 방해뿌요 꺼짐 — 순수 점수·생존 대결';
+    el.className = 'ojama-chip ' + (S.battleOjama ? 'on' : 'off');
+  }
+
   /* ------------------------------------------------------------------ game */
   function dropInterval() {
+    var sp = SPEEDS[S.speed] || SPEEDS.normal;
     var base = 760 - (S.level - 1) * 52;
-    return clamp(base, 130, 800);
+    return clamp(Math.round(base * sp.factor), sp.min, sp.max);
+  }
+
+  // 방해뿌요를 주고받는 판인가 — 피클 대전은 그 방의 규칙, AI 대전은 내 설정
+  function ojamaEnabled() {
+    if (S.mode === 'remote') return !!S.battleOjama;
+    if (S.mode === 'vs') return !!S.ojamaOn;
+    return false;
   }
 
   function startGame(opts) {
@@ -1840,7 +1894,7 @@
       }, 220);
     }
 
-    var units = C.garbageFor(cleared, chain, allClear && cleared > 0);
+    var units = ojamaEnabled() ? C.garbageFor(cleared, chain, allClear && cleared > 0) : 0;
     var duel = S.mode === 'vs' || S.mode === 'remote';
     if (S.mode === 'vs' && units > 0) {
       var absorbed = Math.min(units, S.pending);
@@ -1926,7 +1980,7 @@
       S.aiFlash = 1;
       floatText(res.chain + '연쇄', COLS * S.cell * 0.82, S.cell * 2.4);
     }
-    var units = C.garbageFor(res.cleared, res.chain, C.isCleared(ai.board) && res.cleared > 0);
+    var units = S.ojamaOn ? C.garbageFor(res.cleared, res.chain, C.isCleared(ai.board) && res.cleared > 0) : 0;
     if (units > 0) {
       var absorbed = Math.min(units, ai.pending);
       ai.pending -= absorbed;
@@ -1972,6 +2026,7 @@
     S.phase = 'menu';
     document.body.classList.remove('battle');
     $('roomChip').hidden = true;
+    renderOjamaChip();
     var modeChips = [
       { v: 'solo', label: '혼자 하기', sub: '끝없이 도전' },
       { v: 'vs', label: 'AI 대전', sub: '피클 AI와 대결' },
@@ -1982,28 +2037,41 @@
     }).join('');
     var colorChips = [
       { v: '4', label: '4색', sub: '쉬움 · 7세 추천' },
-      { v: '5', label: '5색', sub: '정식 룰' }
+      { v: '5', label: '5색', sub: '표준 난이도' }
     ].map(function (m) {
       return '<button class="chip" type="button" data-cmd="colors:' + m.v + '" aria-pressed="' + (String(S.colorCount) === m.v) + '">' +
         m.label + '<small>' + m.sub + '</small></button>';
     }).join('');
+    var speedChips = '<div class="group"><span class="glabel">낙하 속도</span><div class="chips">' +
+      ['slow', 'normal', 'fast'].map(function (k) {
+        var sp = SPEEDS[k];
+        return '<button class="chip" type="button" data-cmd="speed:' + k + '" aria-pressed="' + (S.speed === k) + '">' +
+          sp.label + '<small>' + sp.sub + '</small></button>';
+      }).join('') + '</div></div>';
     var diffChips = '';
     if (S.mode === 'vs') {
       diffChips = '<div class="group"><span class="glabel">AI 난이도</span><div class="chips">' +
         [['easy', '쉬움', '연습용'], ['normal', '보통', '할만해요'], ['hard', '어려움', '진짜 대결']].map(function (d) {
           return '<button class="chip" type="button" data-cmd="diff:' + d[0] + '" aria-pressed="' + (S.difficulty === d[0]) + '">' +
             d[1] + '<small>' + d[2] + '</small></button>';
+        }).join('') + '</div></div>' +
+        '<div class="group"><span class="glabel">방해뿌요</span><div class="chips">' +
+        [['on', '켜기', '연쇄로 서로 공격'], ['off', '끄기', '순수 점수 대결']].map(function (o) {
+          var on = o[0] === 'on';
+          return '<button class="chip" type="button" data-cmd="ojama:' + o[0] + '" aria-pressed="' + (on === !!S.ojamaOn) + '">' +
+            o[1] + '<small>' + o[2] + '</small></button>';
         }).join('') + '</div></div>';
     }
     var remoteNote = S.mode === 'remote'
-      ? '<div class="hint hint-battle">🔴 <b>피클 대전</b> — 둘 다 이 미니앱을 열고 같은 방에 들어가면 서버 시계로 <b>3·2·1</b> 동시 출발! 상대 보드는 왼쪽 위에 보이고, 연쇄를 지으면 상대에게 <b>방해뿌요</b>가 떨어져요. 상대를 먼저 터뜨리면 내 승리!</div>'
+      ? '<div class="hint hint-battle">🔴 <b>피클 대전</b> — 둘 다 이 미니앱을 열고 같은 방에 들어가면 서버 시계로 <b>3·2·1</b> 동시 출발! 상대 보드는 왼쪽 위에 보이고, 연쇄를 지으면 상대에게 <b>방해뿌요</b>가 떨어져요. 방해뿌요 <b>ON/OFF</b>는 방을 만들 때 정해요!</div>'
       : '';
     chunk(
       '<div class="card">' +
       '<h1>뿌요뿌요</h1>' +
       '<p class="sub">말랑 젤리를 4개 이상 붙이면<br>펑! 터지면서 연쇄가 시작돼요</p>' +
       '<div class="group"><span class="glabel">모드</span><div class="chips">' + modeChips + '</div></div>' +
-      '<div class="group"><span class="glabel">색상</span><div class="chips">' + colorChips + '</div></div>' +
+      '<div class="group"><span class="glabel">색상 수</span><div class="chips">' + colorChips + '</div></div>' +
+      speedChips +
       diffChips +
       remoteNote +
       '<button class="primary" type="button" data-cmd="start">' + (S.mode === 'remote' ? '🎮 대전방 열기' : '▶ 시작!') + '</button>' +
@@ -2064,6 +2132,7 @@
       overlay.innerHTML = '';
       if (Sound.bgmOn) Sound.playBGM();
     }
+    renderOjamaChip();
   }
 
   overlay.addEventListener('click', function (e) {
@@ -2086,8 +2155,32 @@
       showMenu();
       return;
     }
-    if (cmd.indexOf('colors:') === 0) { S.colorCount = parseInt(cmd.slice(7), 10); showMenu(); return; }
-    if (cmd.indexOf('diff:') === 0) { S.difficulty = cmd.slice(5); showMenu(); return; }
+    if (cmd.indexOf('colors:') === 0) {
+      S.colorCount = parseInt(cmd.slice(7), 10) === 5 ? 5 : 4;
+      saveSetting('puyo.colors', S.colorCount);
+      showMenu();
+      return;
+    }
+    if (cmd.indexOf('diff:') === 0) {
+      var d = cmd.slice(5);
+      S.difficulty = (d === 'normal' || d === 'hard') ? d : 'easy';
+      saveSetting('puyo.difficulty', S.difficulty);
+      showMenu();
+      return;
+    }
+    if (cmd.indexOf('speed:') === 0) {
+      var sp = cmd.slice(6);
+      S.speed = SPEEDS[sp] ? sp : 'normal';
+      saveSetting('puyo.speed', S.speed);
+      showMenu();
+      return;
+    }
+    if (cmd.indexOf('ojama:') === 0) {
+      S.ojamaOn = cmd.slice(6) !== 'off';
+      saveSetting('puyo.ojama', S.ojamaOn ? '1' : '0');
+      showMenu();
+      return;
+    }
   });
 
   /* ---------------------------------------------------------------- input */
@@ -2346,6 +2439,7 @@
     opts = opts || {};
     S.mode = 'remote';
     if (opts.colors) S.colorCount = opts.colors;
+    S.battleOjama = opts.ojama === undefined || opts.ojama === null ? true : !!Number(opts.ojama);
     startGame({ seed: opts.seed, wait: true });
     S.phase = 'ready';
     if (opts.name) $('oppLabel').textContent = opts.name;
@@ -2355,6 +2449,7 @@
     $('roomChip').hidden = !opts.code;
     if (opts.code) $('roomChipCode').textContent = opts.code;
     updateOjamaUI();
+    renderOjamaChip();
   }
 
   function beginPlay() {
@@ -2368,12 +2463,25 @@
   function stopBattle() {
     if (S.phase === 'playing' || S.phase === 'ready' || S.phase === 'paused') S.phase = 'over';
     S.pair = null;
+    renderOjamaChip();
   }
 
   window.PuyoGame = {
     state: function () { return S; },
     colors: function () { return S.colorCount; },
     setColors: function (n) { S.colorCount = n; },
+    speed: function () { return S.speed; },
+    speedMs: function () { return dropInterval(); },
+    ojama: function () { return !!S.ojamaOn; },
+    setOjamaPref: function (on) {
+      S.ojamaOn = !!on;
+      saveSetting('puyo.ojama', S.ojamaOn ? '1' : '0');
+    },
+    roomOjama: function () { return !!S.battleOjama; },
+    setRoomOjama: function (on) {
+      S.battleOjama = !!on;
+      renderOjamaChip();
+    },
     mode: function () { return S.mode; },
     phase: function () { return S.phase; },
     score: function () { return S.score; },
