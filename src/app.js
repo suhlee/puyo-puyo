@@ -2147,6 +2147,8 @@
   boardCanvas.addEventListener('pointerdown', function (e) {
     Sound.unlock();
     if (S.phase !== 'playing') return;
+    // 손가락이 보드 밖으로 나가도 계속 따라가게 (가장자리 스와이프가 끊기지 않게)
+    try { if (boardCanvas.setPointerCapture) boardCanvas.setPointerCapture(e.pointerId); } catch (err) {}
     touch = {
       x: e.clientX, y: e.clientY,
       sx: e.clientX, sy: e.clientY,
