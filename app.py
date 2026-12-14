@@ -38,6 +38,8 @@ CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # 헷갈리는 0/O/1/I 제외
 CODE_LEN = 4
 NAME_MAX = 12
 COLOR_CHOICES = (4, 5)
+SPEED_CHOICES = ("slow", "normal", "fast")   # 낙하 속도 — 방장이 방을 만들 때 정한다
+DEFAULT_SPEED = "normal"
 OJAMA_CHOICES = (0, 1)         # 방해뿌요 OFF(순수 대결) / ON(서로 공격)
 BOARD_COLS = 6
 BOARD_ROWS = 13              # 숨은 13번째 줄 포함
@@ -73,7 +75,8 @@ def prepare(conn: sqlite3.Connection) -> None:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS rooms (
                code        TEXT PRIMARY KEY,
-               colors      INTEGER NOT NULL,
+               colors      INTEGER NOT NULL DEFAULT 4,
+               speed       TEXT NOT NULL DEFAULT 'normal',
                ojama       INTEGER NOT NULL DEFAULT 1,
                phase       TEXT NOT NULL,
                start_at    REAL,
@@ -110,8 +113,12 @@ def prepare(conn: sqlite3.Connection) -> None:
                created_at  REAL NOT NULL)"""
     )
     conn.execute("CREATE INDEX IF NOT EXISTS players_user ON players (user)")
-    # 이미 만들어 둔 방 테이블(방해뿌요 옵션 이전)에는 ojama 칸이 없다 — 한 번만 더한다
+    # 예전에 만들어 둔 방 테이블에는 뒤에 붙인 규칙 칸이 없다 — 없는 칸만 한 번씩 더한다
     columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(rooms)")}
+    if "colors" not in columns:
+        conn.execute("ALTER TABLE rooms ADD COLUMN colors INTEGER NOT NULL DEFAULT 4")
+    if "speed" not in columns:
+        conn.execute("ALTER TABLE rooms ADD COLUMN speed TEXT NOT NULL DEFAULT 'normal'")
     if "ojama" not in columns:
         conn.execute("ALTER TABLE rooms ADD COLUMN ojama INTEGER NOT NULL DEFAULT 1")
 
@@ -153,6 +160,12 @@ def clean_colors(raw) -> int:
     except (TypeError, ValueError):
         return 4
     return value if value in COLOR_CHOICES else 4
+
+
+def clean_speed(raw) -> str:
+    """낙하 속도 — slow / normal / fast. 모르는 값이면 보통."""
+    text = str(raw or "").strip().lower()
+    return text if text in SPEED_CHOICES else DEFAULT_SPEED
 
 
 def clean_ojama(raw) -> int:
@@ -252,14 +265,15 @@ def effective_phase(room, now: float) -> str:
     return phase
 
 
-def create_room(conn: sqlite3.Connection, user: str, name: str, colors: int, ojama: int = 1) -> str:
+def create_room(conn: sqlite3.Connection, user: str, name: str, colors: int,
+                ojama: int = 1, speed: str = DEFAULT_SPEED) -> str:
     now = time.time()
     code = new_code(conn)
     conn.execute(
-        "INSERT INTO rooms (code, colors, ojama, phase, start_at, winner, end_reason,"
+        "INSERT INTO rooms (code, colors, speed, ojama, phase, start_at, winner, end_reason,"
         " host_seed, guest_seed, created_at, updated_at)"
-        " VALUES (?, ?, ?, 'waiting', NULL, NULL, NULL, NULL, NULL, ?, ?)",
-        (code, colors, 1 if ojama else 0, now, now),
+        " VALUES (?, ?, ?, ?, 'waiting', NULL, NULL, NULL, NULL, NULL, ?, ?)",
+        (code, colors, clean_speed(speed), 1 if ojama else 0, now, now),
     )
     conn.execute(
         "INSERT INTO players (code, role, user, name, ready, board, score, chain, dead,"
@@ -393,7 +407,8 @@ def payload(conn: sqlite3.Connection, user: str) -> dict:
     out = {
         "ok": True,
         "room": str(room["code"]),
-        "colors": int(room["colors"]),
+        "colors": int(room["colors"]) if room["colors"] is not None else 4,
+        "speed": clean_speed(room["speed"]),
         "ojama": int(room["ojama"]) if room["ojama"] is not None else 1,
         "phase": phase,
         "server_ms": int(now * 1000),
@@ -457,7 +472,10 @@ def api_load():
         ok=True,
         supports_battle=True,
         colors=list(COLOR_CHOICES),
+        speeds=list(SPEED_CHOICES),
+        speed_default=DEFAULT_SPEED,
         ojama=list(OJAMA_CHOICES),
+        room_rules=True,
         countdown_ms=COUNTDOWN_MS,
         sync_ms=1000,
         poll_ms=1200,
@@ -492,6 +510,7 @@ def api_create():
     body = request.get_json(silent=True) or {}
     name = clean_name(body.get("name"), "호스트")
     colors = clean_colors(body.get("colors"))
+    speed = clean_speed(body.get("speed"))
     ojama = clean_ojama(body.get("ojama"))
 
     def action(conn):
@@ -501,7 +520,7 @@ def api_create():
         if have is not None:
             touch(conn, have["code"])
             return
-        create_room(conn, user, name, colors, ojama)
+        create_room(conn, user, name, colors, ojama, speed)
 
     return run_write(user, action)
 
@@ -513,6 +532,7 @@ def api_quick():
     body = request.get_json(silent=True) or {}
     name = clean_name(body.get("name"), "게스트")
     colors = clean_colors(body.get("colors"))
+    speed = clean_speed(body.get("speed"))
     ojama = clean_ojama(body.get("ojama"))
 
     def action(conn):
@@ -524,15 +544,15 @@ def api_quick():
             return
         wait = conn.execute(
             "SELECT r.* FROM rooms r WHERE r.phase = 'waiting' AND r.start_at IS NULL"
-            " AND r.created_at > ? AND r.colors = ? AND r.ojama = ?"
+            " AND r.created_at > ? AND r.colors = ? AND r.ojama = ? AND r.speed = ?"
             " AND (SELECT COUNT(*) FROM players p WHERE p.code = r.code AND p.left_at IS NULL) = 1"
             " ORDER BY r.created_at ASC LIMIT 1",
-            (now - QUEUE_WINDOW_S, colors, ojama),
+            (now - QUEUE_WINDOW_S, colors, ojama, speed),
         ).fetchone()
         if wait is not None:
             seat(conn, wait["code"], user, name)
             return
-        create_room(conn, user, name, colors, ojama)
+        create_room(conn, user, name, colors, ojama, speed)
 
     return run_write(user, action)
 

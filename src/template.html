@@ -18,7 +18,6 @@ __STYLE__
     <div class="hud-left">
       <div class="logo">뿌요뿌요</div>
       <span class="room-chip" id="roomChip" hidden>방 <b id="roomChipCode">----</b></span>
-      <span class="ojama-chip" id="ojamaChip" hidden>😈 방해 ON</span>
       <div class="score-box">
         <span class="label">SCORE</span>
         <span id="score">0</span>
@@ -30,6 +29,9 @@ __STYLE__
       <button id="btn-pause" class="icon-btn" type="button" title="일시정지" aria-label="일시정지">⏸</button>
     </div>
   </header>
+
+  <!-- 대전 중 이 방의 규칙 — 색상 수 · 낙하 속도 · 방해뿌요 -->
+  <div class="ojama-chip" id="ojamaChip" hidden>4색 · 보통 · 방해 ON</div>
 
   <main class="stage">
     <div class="rail rail-left">

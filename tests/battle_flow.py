@@ -397,6 +397,97 @@ def main() -> None:
         check("E: 승리 카드", "이겼다!" in e.overlay(), e.overlay()[:100])
         check("C: 방해뿌요 OFF 방에서도 오류 없음", c.errors() == [] and e.errors() == [], c.errors()[:2] + e.errors()[:2])
 
+        print("[12] 방 규칙 선택 — 5색 · 빠름 · 방해 OFF")
+        f = Device("player-f", backend, env_js, blocks)
+        g = Device("player-g", backend, env_js, blocks)
+        f.frames(2)
+        g.frames(2)
+        check("F: 피클 대전 로비 열기", f.dcmd("mode:remote") == "ok" and "방 만들기" in f.overlay())
+        f.pump(150)
+        ov = f.overlay()
+        check("F: 로비에 색상 수 선택(4색/5색)",
+              'data-bcmd="colors:4"' in ov and 'data-bcmd="colors:5"' in ov)
+        check("F: 로비에 낙하 속도 선택(느림/보통/빠름)",
+              'data-bcmd="speed:slow"' in ov and 'data-bcmd="speed:normal"' in ov
+              and 'data-bcmd="speed:fast"' in ov)
+        check("F: 로비 규칙 요약(기본 4색·보통)",
+              "4색" in f.text("btOjNote") and "보통" in f.text("btOjNote"), f.text("btOjNote"))
+        check("F: 5색 고르기", f.bcmd("colors:5") == "ok")
+        check("F: 5색으로 바뀜", f.state()["colors"] == 5, f.state()["colors"])
+        check("F: 색상 선택이 기기에 저장", f.eval("localStorage.getItem('puyo.colors')") == "5")
+        check("F: 빠름 고르기", f.bcmd("speed:fast") == "ok")
+        check("F: 빠름으로 바뀜", f.state()["speed"] == "fast", f.state()["speed"])
+        check("F: 속도 선택이 기기에 저장", f.eval("localStorage.getItem('puyo.speed')") == "fast")
+        check("F: 로비 규칙 요약이 따라 바뀜",
+              "5색" in f.text("btOjNote") and "빠름" in f.text("btOjNote"), f.text("btOjNote"))
+        check("F: 방해뿌요 끄기", f.bcmd("ojama:off") == "ok" and f.state()["ojama"] == 0)
+        f.fill("btName", "수형")
+        check("F: 규칙 방 만들기", f.bcmd("create") == "ok")
+        f.pump(400)
+        code3 = f.text("btRoom").strip()
+        print("    규칙 방 코드:", code3)
+        check("F: 대기 화면에 5색·빠름",
+              "5색" in f.text("btRules") and "빠름" in f.text("btRules"), f.text("btRules"))
+        check("F: 대기 화면에 방해 OFF", "방해 OFF" in f.text("btRules"), f.text("btRules"))
+        check("F: 대기 화면에 방 코드 바로 아래 규칙 줄", "이 방 규칙" in f.text("btRules"), f.text("btRules"))
+        raw = json.loads(f.http("GET", "api/room/state", ""))
+        check("서버가 방 색상·속도·방해를 기억",
+              (raw.get("colors"), raw.get("speed"), raw.get("ojama")) == (5, "fast", 0),
+              (raw.get("colors"), raw.get("speed"), raw.get("ojama")))
+
+        g.dcmd("mode:remote")
+        g.pump(150)
+        g.fill("btName", "지은")
+        g.fill("btCode", code3)
+        check("G: 규칙 방에 참가", g.bcmd("join") == "ok")
+        g.pump(300)
+        check("G: 이 방의 규칙(5색·빠름·OFF)을 받음",
+              (g.state()["colors"], g.state()["speed"], g.state()["ojama"]) == (5, "fast", 0),
+              (g.state()["colors"], g.state()["speed"], g.state()["ojama"]))
+        check("G: 대기 화면에도 5색·빠름",
+              "5색" in g.text("btRules") and "빠름" in g.text("btRules"), g.text("btRules"))
+
+        f.bcmd("ready")
+        f.pump(300)
+        g.bcmd("ready")
+        g.pump(400)
+        f.pump(4200)
+        g.pump(1400)
+        check("F: 대전 시작", f.game()["phase"] == "playing", f.game()["phase"])
+        check("G: 대전 시작", g.game()["phase"] == "playing", g.game()["phase"])
+        check("F: 상단 HUD 에 5색·빠름·방해 OFF",
+              "5색" in f.text("ojamaChip") and "빠름" in f.text("ojamaChip")
+              and "OFF" in f.text("ojamaChip"), f.text("ojamaChip"))
+        check("G: 상단 HUD 에도 같은 규칙",
+              "5색" in g.text("ojamaChip") and "빠름" in g.text("ojamaChip"), g.text("ojamaChip"))
+        check("F: 양쪽 모두 5색으로 대전",
+              f.eval("window.PuyoGame.liveColors()") == 5 and g.eval("window.PuyoGame.liveColors()") == 5,
+              (f.eval("window.PuyoGame.liveColors()"), g.eval("window.PuyoGame.liveColors()")))
+        check("F: 빠른 낙하 속도가 적용", f.eval("window.PuyoGame.speedMs()") == 502,
+              f.eval("window.PuyoGame.speedMs()"))
+        check("G: 같은 낙하 속도", g.eval("window.PuyoGame.speedMs()") == 502,
+              g.eval("window.PuyoGame.speedMs()"))
+
+        f.eval("""
+          (function(){ var C = __PUYO_CORE__, S = __PUYO__;
+            for (var col = 0; col < 6; col++) for (var r = 1; r < 13; r++) S.board[r][col] = (r * 2 + col) % 5;
+            S.pair = C.makePair(2, 2, 0, 0, 0); S.pairY = 2; })()
+        """)
+        f.key(" ")
+        f.pump(2600)
+        g.pump(2200)
+        check("F: 결과 카드에 이 방의 규칙",
+              "5색" in f.overlay() and "빠름" in f.overlay(), f.overlay()[:200])
+        check("F: 결과 카드에 같은 규칙으로 다시 대전 안내", "같은 규칙" in f.overlay(), f.overlay()[:200])
+        check("G: 다시 대전 누르기", g.bcmd("rematch") == "ok")
+        g.pump(600)
+        check("G: 다시 대전해도 5색·빠름 유지",
+              "5색" in g.text("btRules") and "빠름" in g.text("btRules"), g.text("btRules"))
+        f.pump(1600)
+        check("F: 다시 대전에도 같은 규칙",
+              "5색" in f.text("btRules") and "빠름" in f.text("btRules"), f.text("btRules"))
+        check("F: 규칙 방에서 오류 없음", f.errors() == [] and g.errors() == [], f.errors()[:2] + g.errors()[:2])
+
         print("\n페이지 오류 점검")
         for tag, dev in (("A", a), ("B", b)):
             errs = dev.errors()

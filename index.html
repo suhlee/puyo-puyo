@@ -832,24 +832,26 @@ body.vs .rail-left { display: flex; }
 body.battle .rail-left { display: flex; width: 72px; }
 body.battle .ai-level { font-weight: 700; color: var(--pink-deep); }
 
-/* 상단 HUD 의 방해뿌요 규칙 배지 — 방 코드와 함께 이 방의 규칙을 알려 준다 */
+/* 대전 중 상단 방 규칙 줄 — 색상 수 · 낙하 속도 · 방해뿌요를 한 줄로 */
 .ojama-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 8px;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 4px 10px;
   border-radius: 999px;
   background: linear-gradient(180deg, #ff9a5c, #c02a12);
   color: #fff;
-  font-size: 9px;
-  font-weight: 700;
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 12px;
   letter-spacing: 0.04em;
-  box-shadow: 0 3px 10px rgba(180, 40, 20, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: 0 3px 10px rgba(180, 40, 20, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   white-space: nowrap;
 }
 .ojama-chip.off {
   background: linear-gradient(180deg, #8fd9ff, #1268a0);
-  box-shadow: 0 3px 10px rgba(10, 70, 120, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 10px rgba(10, 70, 120, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 .ojama-chip[hidden] { display: none; }
 
@@ -1034,6 +1036,15 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   font-variant-numeric: tabular-nums;
 }
 
+/* 대기 화면 — 방 코드 바로 아래 이 방의 규칙 한 줄 (색상 수 · 낙하 속도 · 방해뿌요) */
+.room-rules {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--card-ink);
+}
+
 .seat-list {
   display: flex;
   gap: 8px;
@@ -1107,7 +1118,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   .toggle { padding: 0 7px; }
   body.battle .hud-left { gap: 4px; }
   body.battle .score-box { min-width: 68px; }
-  .ojama-chip { font-size: 8.5px; padding: 2px 6px; }
+  .ojama-chip { font-size: 10.5px; padding: 3px 8px; }
   .room-chip { padding: 2px 6px; }
 }
 
@@ -1151,7 +1162,6 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     <div class="hud-left">
       <div class="logo">뿌요뿌요</div>
       <span class="room-chip" id="roomChip" hidden>방 <b id="roomChipCode">----</b></span>
-      <span class="ojama-chip" id="ojamaChip" hidden>😈 방해 ON</span>
       <div class="score-box">
         <span class="label">SCORE</span>
         <span id="score">0</span>
@@ -1163,6 +1173,9 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       <button id="btn-pause" class="icon-btn" type="button" title="일시정지" aria-label="일시정지">⏸</button>
     </div>
   </header>
+
+  <!-- 대전 중 이 방의 규칙 — 색상 수 · 낙하 속도 · 방해뿌요 -->
+  <div class="ojama-chip" id="ojamaChip" hidden>4색 · 보통 · 방해 ON</div>
 
   <main class="stage">
     <div class="rail rail-left">
@@ -1762,6 +1775,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     speed: 'normal',
     ojamaOn: true,          // AI 대전에서 방해뿌요 주고받기 (내 설정)
     battleOjama: true,      // 지금 하고 있는 피클 대전 방의 규칙 (방장이 정한다)
+    battleColors: null,     // 피클 대전 방의 색상 수 (null 이면 내 설정)
+    battleSpeed: null,      // 피클 대전 방의 낙하 속도 (null 이면 내 설정)
     board: null,
     pair: null,
     queue: [],
@@ -3280,26 +3295,52 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     }
   }
 
-  // 상단 HUD 의 방해뿌요 규칙 배지 — 피클 대전 방이 ON 인지 OFF(순수 대결)인지 또렷하게
+  // 상단 HUD 의 방 규칙 배지 — 색상 수·낙하 속도·방해뿌요를 한 줄로 (예: 4색 · 보통 · 방해 ON)
   function renderOjamaChip() {
     var el = $('ojamaChip');
     if (!el) return;
     var onScreen = S.mode === 'remote' &&
       (S.phase === 'ready' || S.phase === 'playing' || S.phase === 'paused');
-    if (!onScreen) { el.hidden = true; return; }
+    var was = !!el.hidden;
+    if (!onScreen) {
+      el.hidden = true;
+      if (!was && S.board) fitAll();   // 줄이 사라진 만큼 보드를 다시 맞춘다
+      return;
+    }
     el.hidden = false;
-    el.textContent = S.battleOjama ? '😈 방해 ON' : '😈 방해 OFF';
-    el.title = S.battleOjama
-      ? '이 방은 방해뿌요 켜짐 — 연쇄로 서로 공격해요'
-      : '이 방은 방해뿌요 꺼짐 — 순수 점수·생존 대결';
+    el.textContent = roomRuleText();
+    el.title = '이 방의 규칙 — ' + roomRuleText() +
+      (S.battleOjama
+        ? '\n방해뿌요 켜짐: 연쇄로 서로 공격해요'
+        : '\n방해뿌요 꺼짐: 순수 점수·생존 대결');
     el.className = 'ojama-chip ' + (S.battleOjama ? 'on' : 'off');
+    if (was) fitAll();                 // 규칙 줄이 생긴 만큼 보드를 다시 맞춘다
   }
 
   /* ------------------------------------------------------------------ game */
   function dropInterval() {
-    var sp = SPEEDS[S.speed] || SPEEDS.normal;
+    var sp = SPEEDS[liveSpeedKey()] || SPEEDS.normal;
     var base = 760 - (S.level - 1) * 52;
     return clamp(Math.round(base * sp.factor), sp.min, sp.max);
+  }
+
+  // 피클 대전 중에는 방 규칙(색상 수·낙하 속도)이 양쪽에 똑같이 적용된다
+  function liveColors() {
+    return (S.mode === 'remote' && S.battleColors) ? S.battleColors : S.colorCount;
+  }
+
+  function liveSpeedKey() {
+    return (S.mode === 'remote' && S.battleSpeed && SPEEDS[S.battleSpeed]) ? S.battleSpeed : S.speed;
+  }
+
+  function speedLabel(key) {
+    return (SPEEDS[key] || SPEEDS.normal).label;
+  }
+
+  // 상단 HUD·대기 화면·결과 카드에 한 줄로 보이는 방 규칙
+  function roomRuleText() {
+    return liveColors() + '색 · ' + speedLabel(liveSpeedKey()) +
+      ' · ' + (S.battleOjama ? '방해 ON' : '방해 OFF');
   }
 
   // 방해뿌요를 주고받는 판인가 — 피클 대전은 그 방의 규칙, AI 대전은 내 설정
@@ -3323,7 +3364,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     S.fx = { falls: [], pops: [], particles: [], flashes: [], squash: [] };
     S.rng = C.makeRng(opts.seed ? (Number(opts.seed) >>> 0) : ((Date.now() ^ 0x9e3779b9) >>> 0));
     S.queue = [];
-    C.fillQueue(S.queue, S.rng, S.colorCount, 3);
+    C.fillQueue(S.queue, S.rng, liveColors(), 3);
     S.pair = null;
     S.aiFlash = 0;
     S.newRecord = false;
@@ -3374,7 +3415,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
   function spawn() {
     if (S.phase !== 'playing') return;
-    var colors = C.nextFromQueue(S.queue, S.rng, S.colorCount);
+    var colors = C.nextFromQueue(S.queue, S.rng, liveColors());
     var p = C.spawnPair(colors[0], colors[1]);
     if (!C.canPlace(S.board, p)) { endGame('lose'); return; }
     S.pair = p;
@@ -4151,7 +4192,9 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   function beginBattle(opts) {
     opts = opts || {};
     S.mode = 'remote';
-    if (opts.colors) S.colorCount = opts.colors;
+    // 방 규칙 — 방장이 정한 색상 수·낙하 속도·방해뿌요를 양쪽에 똑같이 강제한다
+    S.battleColors = opts.colors ? (parseInt(opts.colors, 10) === 5 ? 5 : 4) : null;
+    S.battleSpeed = SPEEDS[opts.speed] ? opts.speed : null;
     S.battleOjama = opts.ojama === undefined || opts.ojama === null ? true : !!Number(opts.ojama);
     startGame({ seed: opts.seed, wait: true });
     S.phase = 'ready';
@@ -4182,7 +4225,10 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   window.PuyoGame = {
     state: function () { return S; },
     colors: function () { return S.colorCount; },
-    setColors: function (n) { S.colorCount = n; },
+    setColors: function (n) {
+      S.colorCount = parseInt(n, 10) === 5 ? 5 : 4;
+      saveSetting('puyo.colors', S.colorCount);
+    },
     speed: function () { return S.speed; },
     speedMs: function () { return dropInterval(); },
     ojama: function () { return !!S.ojamaOn; },
@@ -4194,6 +4240,14 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     setRoomOjama: function (on) {
       S.battleOjama = !!on;
       renderOjamaChip();
+    },
+    liveColors: liveColors,
+    liveSpeed: liveSpeedKey,
+    speedLabel: speedLabel,
+    roomRule: roomRuleText,
+    setSpeed: function (key) {
+      S.speed = SPEEDS[key] ? key : 'normal';
+      saveSetting('puyo.speed', S.speed);
     },
     mode: function () { return S.mode; },
     phase: function () { return S.phase; },
@@ -4268,13 +4322,20 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   var SYNC_MS = 1000;        // 대전 중 보드 동기화 (0.8~1.2초)
   var SYNC_GAP = 220;        // 연속 요청 최소 간격
   var NAME_KEY = 'puyo.name';
+  // 로비의 낙하 속도 칩 — [서버 값, 이름, 설명, 칩 id 꼬리]
+  var SPEED_META = [
+    ['slow', '느림', '아이와 천천히', 'Slow'],
+    ['normal', '보통', '기본 속도', 'Normal'],
+    ['fast', '빠름', '숙련자용', 'Fast']
+  ];
 
   var S = {
     active: false,
     screen: 'off',          // off | lobby | wait | result
     phase: 'off',           // off | lobby | waiting | countdown | playing | over
     room: null,
-    colors: 4,
+    colors: G.colors(),     // 색상 수 — 방을 만들 때 방장이 정한다(처음엔 내 설정)
+    speed: G.speed(),       // 낙하 속도 slow / normal / fast
     ojama: G.ojama() ? 1 : 0,   // 방해뿌요 규칙 — 방을 만들 때 방장이 정한다(기본=내 설정)
     seed: null,
     me: null,
@@ -4330,6 +4391,26 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
         throw new Error('서버 응답을 읽지 못했어요.');
       });
     });
+  }
+
+  /* ── 방 규칙 ─────────────────────────────────────────────────────── */
+  // 로비에서 방장이 고른 규칙(색상 수·낙하 속도·방해뿌요)을 한 줄로
+  function ruleText() {
+    return S.colors + '색 · ' + G.speedLabel(S.speed) + ' · ' + (S.ojama ? '방해 ON' : '방해 OFF');
+  }
+
+  function ruleNote() {
+    return '방 규칙: ' + ruleText() +
+      (S.ojama
+        ? ' — 연쇄를 지으면 상대에게 방해뿌요가 날아가요.'
+        : ' — 방해 없이 순수 점수·생존 대결! (참가하면 그 방 규칙을 따라요)');
+  }
+
+  // 내 설정으로 되돌린다 — 방에서 나온 뒤 다음 방 만들 때 쓰는 값
+  function resetRules() {
+    S.colors = G.colors();
+    S.speed = G.speed();
+    S.ojama = G.ojama() ? 1 : 0;
   }
 
   function savedName() {
@@ -4402,6 +4483,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     G.beginBattle({
       seed: S.seed,
       colors: S.colors,
+      speed: S.speed,
       ojama: S.ojama,
       name: S.opp ? S.opp.name : '상대',
       code: S.room
@@ -4447,7 +4529,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       // 방이 사라졌다 (내가 나갔거나 3시간이 지남)
       var wasPlaying = S.phase === 'playing' || S.phase === 'countdown';
       S.room = null; S.me = null; S.opp = null; S.result = null; S.phase = 'lobby';
-      S.ojama = G.ojama() ? 1 : 0;
+      resetRules();
       resetRound();
       if (wasPlaying) {
         G.stopBattle();
@@ -4463,13 +4545,14 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       S.phase = 'lobby';
       api('room/leave', {}).catch(function () {});
       S.room = null;
-      S.ojama = G.ojama() ? 1 : 0;
+      resetRules();
       return;
     }
 
     if (S.room && S.room !== p.room) resetRound();
     S.room = p.room;
-    S.colors = p.colors || 4;
+    S.colors = (p.colors === 5 || p.colors === 4) ? Number(p.colors) : S.colors;
+    if (p.speed && G.speedLabel(p.speed)) S.speed = p.speed;
     if (p.ojama !== undefined && p.ojama !== null) S.ojama = Number(p.ojama) ? 1 : 0;
     G.setRoomOjama(!!S.ojama);
     if (p.seed) S.seed = p.seed;
@@ -4690,6 +4773,14 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
   function lobbyHtml() {
     var on = !!S.ojama;
+    var colorChips = [['4', '4색', '쉬움'], ['5', '5색', '표준']].map(function (m) {
+      return '<button class="chip" id="btC' + m[0] + '" type="button" data-bcmd="colors:' + m[0] + '" aria-pressed="' + (String(S.colors) === m[0]) + '">' +
+        m[1] + '<small>' + m[2] + '</small></button>';
+    }).join('');
+    var speedChips = SPEED_META.map(function (m) {
+      return '<button class="chip" id="btSp' + m[3] + '" type="button" data-bcmd="speed:' + m[0] + '" aria-pressed="' + (S.speed === m[0]) + '">' +
+        m[1] + '<small>' + m[2] + '</small></button>';
+    }).join('');
     return '' +
       '<div class="card battle-card">' +
         '<div class="battle-hero"><i class="bh b0"></i><i class="bh b1"></i><i class="bh b2"></i><i class="bh b3"></i><b>VS</b></div>' +
@@ -4698,11 +4789,13 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
         '<label class="field"><span>내 이름</span>' +
           '<input id="btName" type="text" maxlength="12" autocomplete="off" placeholder="이름" value="">' +
         '</label>' +
+        '<div class="group"><span class="glabel">색상 수</span><div class="chips">' + colorChips + '</div></div>' +
+        '<div class="group"><span class="glabel">낙하 속도</span><div class="chips">' + speedChips + '</div></div>' +
         '<div class="group"><span class="glabel">방해뿌요</span><div class="chips">' +
           '<button class="chip" id="btOjOn" type="button" data-bcmd="ojama:on" aria-pressed="' + on + '">켜기<small>연쇄로 서로 공격</small></button>' +
           '<button class="chip" id="btOjOff" type="button" data-bcmd="ojama:off" aria-pressed="' + (!on) + '">끄기<small>순수 점수 대결</small></button>' +
         '</div></div>' +
-        '<p class="hint" id="btOjNote">' + ojamaNote() + '</p>' +
+        '<p class="hint" id="btOjNote">' + ruleNote() + '</p>' +
         '<button class="primary" type="button" data-bcmd="create">🏠 방 만들기</button>' +
         '<button class="ghost" type="button" data-bcmd="quick">⚡ 빠른 대전</button>' +
         '<div class="join-row">' +
@@ -4714,27 +4807,46 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       '</div>';
   }
 
-  function ojamaNote() {
-    return S.ojama
-      ? '방해뿌요 켜기 — 방을 만들면 연쇄로 상대에게 방해뿌요가 날아가요.'
-      : '방해뿌요 끄기 — 방을 만들면 방해 없이 순수 점수·생존 대결! (참가하면 그 방 규칙을 따라요)';
-  }
-
   // 방장이 방해뿌요 ON/OFF 를 고른다 — 내 설정으로도 저장해 다음 방 만들 때 그대로 쓴다
   function setOjama(on) {
     S.ojama = on ? 1 : 0;
     G.setOjamaPref(!!on);
-    paintOjamaChips();
+    paintLobby();
   }
 
-  function paintOjamaChips() {
-    var on = !!S.ojama;
-    var onBtn = document.getElementById('btOjOn');
-    var offBtn = document.getElementById('btOjOff');
-    if (onBtn) onBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (offBtn) offBtn.setAttribute('aria-pressed', on ? 'false' : 'true');
+  // 색상 수·낙하 속도도 방장이 고르고, 내 설정으로 저장해 다음에 그대로 쓴다
+  function setLobbyColors(n) {
+    S.colors = Number(n) === 5 ? 5 : 4;
+    G.setColors(S.colors);
+    paintLobby();
+  }
+
+  function setLobbySpeed(key) {
+    S.speed = G.speedLabel(key) ? key : 'normal';
+    G.setSpeed(S.speed);
+    paintLobby();
+  }
+
+  function press(id, on) {
+    var btn = document.getElementById(id);
+    if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function paintLobby() {
+    press('btC4', S.colors === 4);
+    press('btC5', S.colors === 5);
+    press('btSpSlow', S.speed === 'slow');
+    press('btSpNormal', S.speed === 'normal');
+    press('btSpFast', S.speed === 'fast');
+    press('btOjOn', !!S.ojama);
+    press('btOjOff', !S.ojama);
     var note = document.getElementById('btOjNote');
-    if (note) note.textContent = ojamaNote();
+    if (note) note.textContent = ruleNote();
+  }
+
+  // 예전 이름 — 로비를 다시 칠하는 것은 paintLobby 하나로
+  function paintOjamaChips() {
+    paintLobby();
   }
 
   function waitHtml() {
@@ -4742,6 +4854,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       '<div class="card battle-card">' +
         '<p class="glabel">방 코드</p>' +
         '<div class="room-code" id="btRoom">----</div>' +
+        '<p class="room-rules" id="btRules">4색 · 보통 · 방해 ON</p>' +
         '<p class="sub" id="btWaitNote">상대에게 이 코드를 알려 주세요</p>' +
         '<p class="room-mode" id="btMode">😈 방해뿌요 ON</p>' +
         '<div class="seat-list">' +
@@ -4774,7 +4887,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
         '</div>' +
         '<button class="primary" type="button" data-bcmd="rematch">🔁 다시 대전</button>' +
         '<button class="ghost" type="button" data-bcmd="leave">나가기</button>' +
-        '<div class="hint">' + (S.ojama ? '😈 방해뿌요 ON 방이었어요' : '😈 방해뿌요 OFF — 순수 점수 대결이었어요') + '<br>다시 대전은 둘 다 <b>준비</b>를 누르면 시작해요.</div>' +
+        '<div class="hint">' + ruleText() + ' 방이었어요<br>다시 대전해도 <b>같은 규칙</b>으로 시작해요 — 둘 다 <b>준비</b>를 누르면 시작!' +
+        '</div>' +
       '</div>';
   }
 
@@ -4823,6 +4937,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   function updateWait() {
     var room = document.getElementById('btRoom');
     if (room) room.textContent = S.room || '----';
+    var rules = document.getElementById('btRules');
+    if (rules) rules.textContent = '이 방 규칙 · ' + ruleText();
     var mode = document.getElementById('btMode');
     if (mode) {
       mode.textContent = S.ojama ? '😈 방해뿌요 ON — 연쇄로 서로 공격해요' : '😈 방해뿌요 OFF — 순수 점수·생존 대결!';
@@ -4907,12 +5023,12 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
   function doCreate() {
     G.unlock();
-    call('room/create', { name: nameValue(), colors: G.colors(), ojama: S.ojama });
+    call('room/create', { name: nameValue(), colors: S.colors, speed: S.speed, ojama: S.ojama });
   }
 
   function doQuick() {
     G.unlock();
-    call('room/quick', { name: nameValue(), colors: G.colors(), ojama: S.ojama });
+    call('room/quick', { name: nameValue(), colors: S.colors, speed: S.speed, ojama: S.ojama });
   }
 
   function doJoin() {
@@ -4947,7 +5063,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       S.me = null;
       S.opp = null;
       S.result = null;
-      S.ojama = G.ojama() ? 1 : 0;   // 다음에 방을 만들 때는 내 설정으로 돌아간다
+      resetRules();   // 다음에 방을 만들 때는 내 설정으로 돌아간다
       S.phase = 'lobby';
       S.screen = 'none';
       resetRound();
@@ -4986,6 +5102,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       else if (cmd === 'quick') doQuick();
       else if (cmd === 'ojama:on') setOjama(1);
       else if (cmd === 'ojama:off') setOjama(0);
+      else if (cmd.indexOf('colors:') === 0) setLobbyColors(cmd.slice(7));
+      else if (cmd.indexOf('speed:') === 0) setLobbySpeed(cmd.slice(6));
       else if (cmd === 'join') doJoin();
       else if (cmd === 'ready') doReady();
       else if (cmd === 'leave') doLeave(false);
@@ -5037,7 +5155,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
         active: S.active, screen: S.screen, phase: S.phase, room: S.room,
         me: S.me, opp: S.opp, result: S.result, startAt: S.startAt,
         cd: S.cdShown, playing: S.playing, overSent: S.overSent,
-        outbox: S.outbox.length, pendingConsume: S.pendingConsume, ojama: S.ojama
+        outbox: S.outbox.length, pendingConsume: S.pendingConsume,
+        colors: S.colors, speed: S.speed, ojama: S.ojama
       };
     },
     countdownText: function () { return el.cdNum ? el.cdNum.textContent : null; }

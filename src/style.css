@@ -822,24 +822,26 @@ body.vs .rail-left { display: flex; }
 body.battle .rail-left { display: flex; width: 72px; }
 body.battle .ai-level { font-weight: 700; color: var(--pink-deep); }
 
-/* 상단 HUD 의 방해뿌요 규칙 배지 — 방 코드와 함께 이 방의 규칙을 알려 준다 */
+/* 대전 중 상단 방 규칙 줄 — 색상 수 · 낙하 속도 · 방해뿌요를 한 줄로 */
 .ojama-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 8px;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 4px 10px;
   border-radius: 999px;
   background: linear-gradient(180deg, #ff9a5c, #c02a12);
   color: #fff;
-  font-size: 9px;
-  font-weight: 700;
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 12px;
   letter-spacing: 0.04em;
-  box-shadow: 0 3px 10px rgba(180, 40, 20, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  box-shadow: 0 3px 10px rgba(180, 40, 20, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   white-space: nowrap;
 }
 .ojama-chip.off {
   background: linear-gradient(180deg, #8fd9ff, #1268a0);
-  box-shadow: 0 3px 10px rgba(10, 70, 120, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 10px rgba(10, 70, 120, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 .ojama-chip[hidden] { display: none; }
 
@@ -1024,6 +1026,15 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   font-variant-numeric: tabular-nums;
 }
 
+/* 대기 화면 — 방 코드 바로 아래 이 방의 규칙 한 줄 (색상 수 · 낙하 속도 · 방해뿌요) */
+.room-rules {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--card-ink);
+}
+
 .seat-list {
   display: flex;
   gap: 8px;
@@ -1097,7 +1108,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   .toggle { padding: 0 7px; }
   body.battle .hud-left { gap: 4px; }
   body.battle .score-box { min-width: 68px; }
-  .ojama-chip { font-size: 8.5px; padding: 2px 6px; }
+  .ojama-chip { font-size: 10.5px; padding: 3px 8px; }
   .room-chip { padding: 2px 6px; }
 }
 

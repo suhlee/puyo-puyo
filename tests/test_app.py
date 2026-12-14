@@ -385,6 +385,143 @@ class BattleApiTest(unittest.TestCase):
         self.assertEqual(data["ojama"], 0)
         self.assertEqual(data["phase"], "waiting")
 
+    # ------------------------------------------- 방 규칙: 색상 수·낙하 속도
+    def test_create_room_with_all_rules(self):
+        data, status = self.post("u-host", "/api/room/create", {
+            "name": "수형", "colors": 5, "speed": "fast", "ojama": 0,
+        })
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["colors"], 5)
+        self.assertEqual(data["speed"], "fast")
+        self.assertEqual(data["ojama"], 0)
+        self.assertEqual(data["phase"], "waiting")
+
+    def test_default_rules_are_4_colors_normal_speed_ojama_on(self):
+        data, _ = self.post("u-host", "/api/room/create", {"name": "수형"})
+        self.assertEqual(data["colors"], 4)
+        self.assertEqual(data["speed"], "normal")
+        self.assertEqual(data["ojama"], 1)
+
+    def test_unknown_speed_and_colors_fall_back(self):
+        data, _ = self.post("u-host", "/api/room/create", {
+            "name": "수형", "colors": 9, "speed": "turbo",
+        })
+        self.assertEqual(data["colors"], 4, "모르는 색상 수는 4색")
+        self.assertEqual(data["speed"], "normal", "모르는 속도는 보통")
+
+    def test_every_speed_is_accepted(self):
+        for idx, speed in enumerate(self.mod.SPEED_CHOICES):
+            data, status = self.post(f"u-speed-{idx}", "/api/room/create", {
+                "name": "수형", "speed": speed,
+            })
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["speed"], speed)
+            self.post(f"u-speed-{idx}", "/api/room/leave", {})
+
+    def test_joiner_adopts_host_rules(self):
+        data, _ = self.post("u-host", "/api/room/create", {
+            "name": "수형", "colors": 5, "speed": "slow", "ojama": 0,
+        })
+        code = data["room"]
+        # 참가하는 사람이 다른 규칙을 보내도 이 방의 규칙을 따른다
+        data, status = self.post("u-guest", "/api/room/join", {
+            "code": code, "name": "지은", "colors": 4, "speed": "fast", "ojama": 1,
+        })
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["colors"], 5)
+        self.assertEqual(data["speed"], "slow")
+        self.assertEqual(data["ojama"], 0)
+        seen, _ = self.get("u-guest", "/api/room/state")
+        self.assertEqual((seen["colors"], seen["speed"], seen["ojama"]), (5, "slow", 0))
+
+    def test_sync_and_state_keep_reporting_rules(self):
+        data, _ = self.post("u-host", "/api/room/create", {
+            "name": "수형", "colors": 5, "speed": "fast", "ojama": 1,
+        })
+        code = data["room"]
+        self.post("u-guest", "/api/room/join", {"code": code})
+        self.post("u-host", "/api/room/ready", {"ready": 1})
+        self.post("u-guest", "/api/room/ready", {"ready": 1})
+        data, _ = self.post("u-host", "/api/room/sync", {"board": empty_board(), "score": 0})
+        self.assertEqual(data["phase"], "playing")
+        self.assertEqual((data["colors"], data["speed"], data["ojama"]), (5, "fast", 1))
+        seen, _ = self.get("u-guest", "/api/room/state")
+        self.assertEqual((seen["colors"], seen["speed"], seen["ojama"]), (5, "fast", 1))
+
+    def test_quick_match_pairs_same_speed(self):
+        first, _ = self.post("u-a", "/api/room/quick", {"name": "A", "colors": 4, "speed": "slow"})
+        self.assertEqual(first["speed"], "slow")
+        other, _ = self.post("u-b", "/api/room/quick", {"name": "B", "colors": 4, "speed": "fast"})
+        self.assertNotEqual(other["room"], first["room"], "속도가 다른 사람과는 짝지어지지 않는다")
+        same, _ = self.post("u-c", "/api/room/quick", {"name": "C", "colors": 4, "speed": "slow"})
+        self.assertEqual(same["room"], first["room"])
+        self.assertEqual(same["seats"], 2)
+        self.assertEqual(same["speed"], "slow")
+
+    def test_quick_match_pairs_same_colors(self):
+        first, _ = self.post("u-a", "/api/room/quick", {"name": "A", "colors": 5, "speed": "normal"})
+        other, _ = self.post("u-b", "/api/room/quick", {"name": "B", "colors": 4, "speed": "normal"})
+        self.assertNotEqual(other["room"], first["room"], "색상 수가 다른 사람과는 짝지어지지 않는다")
+        same, _ = self.post("u-c", "/api/room/quick", {"name": "C", "colors": 5})
+        self.assertEqual(same["room"], first["room"])
+        self.assertEqual(same["colors"], 5)
+
+    def test_rematch_keeps_full_rules(self):
+        data, _ = self.post("u-host", "/api/room/create", {
+            "name": "수형", "colors": 5, "speed": "fast", "ojama": 0,
+        })
+        code = data["room"]
+        self.post("u-guest", "/api/room/join", {"code": code})
+        self.post("u-host", "/api/room/ready", {"ready": 1})
+        self.post("u-guest", "/api/room/ready", {"ready": 1})
+        self.post("u-host", "/api/room/sync", {"board": empty_board(), "score": 0})
+        self.post("u-host", "/api/room/sync", {"board": empty_board(), "over": 1})
+        data, _ = self.post("u-guest", "/api/room/rematch", {})
+        self.assertEqual(data["phase"], "waiting")
+        self.assertEqual((data["colors"], data["speed"], data["ojama"]), (5, "fast", 0))
+
+    def test_load_lists_rule_choices(self):
+        data, _ = self.get("u1", "/api/load")
+        self.assertEqual(data["colors"], [4, 5])
+        self.assertEqual(data["speeds"], ["slow", "normal", "fast"])
+        self.assertEqual(data["speed_default"], "normal")
+        self.assertEqual(data["ojama"], [0, 1])
+
+    def test_old_database_gets_new_rule_columns(self):
+        """예전에 만든 방 테이블(색상·속도·방해뿌요 칸 이전)도 그대로 열린다."""
+        import sqlite3
+
+        tmp = tempfile.mkdtemp(prefix="puyo-old-")
+        try:
+            conn = sqlite3.connect(os.path.join(tmp, self.mod.DB_NAME))
+            conn.execute(
+                "CREATE TABLE rooms (code TEXT PRIMARY KEY, phase TEXT NOT NULL,"
+                " start_at REAL, winner TEXT, end_reason TEXT, host_seed INTEGER,"
+                " guest_seed INTEGER, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+            )
+            conn.execute(
+                "INSERT INTO rooms (code, phase, created_at, updated_at)"
+                " VALUES ('OLD1', 'waiting', 0, 0)"
+            )
+            conn.commit()
+            conn.close()
+            mod = load_app(tmp)
+            mod.app.config.update(TESTING=True)
+            client = mod.app.test_client()
+            conn = sqlite3.connect(os.path.join(tmp, mod.DB_NAME))
+            mod.prepare(conn)
+            cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(rooms)")}
+            self.assertTrue({"colors", "speed", "ojama"} <= cols, cols)
+            row = conn.execute("SELECT colors, speed, ojama FROM rooms WHERE code = 'OLD1'").fetchone()
+            self.assertEqual(tuple(row), (4, "normal", 1), "예전 방은 기본 규칙으로 읽힌다")
+            conn.close()
+            res = client.post("/api/room/create", json={"name": "수형", "speed": "fast"},
+                              headers={"X-User": "u-host"})
+            self.assertEqual(res.status_code, 200, res.get_json())
+            self.assertEqual(res.get_json()["speed"], "fast")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

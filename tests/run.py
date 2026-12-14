@@ -112,6 +112,16 @@ def run_page():
     check("방해뿌요 ON/OFF 옵션(AI 대전·피클 대전 로비)",
           lambda: (has('data-cmd="ojama:'), has('data-bcmd="ojama:on"'), has('data-bcmd="ojama:off"')))
     check("상단 HUD 방해뿌요 규칙 배지", lambda: (has('id="ojamaChip"'), has("renderOjamaChip")))
+    check("피클 대전 로비 방 규칙 선택(색상·속도·방해뿌요)",
+          lambda: (has('data-bcmd="colors:'), has("'4색'"), has("'5색'"),
+                   has('data-bcmd="speed:'), has("'느림'"), has("'빠름'"),
+                   has('data-bcmd="ojama:on"'), has('data-bcmd="ojama:off"')))
+    check("방 규칙 저장(색상·속도·방해뿌요)",
+          lambda: (has("puyo.colors"), has("puyo.speed"), has("puyo.ojama")))
+    check("대기 화면 방 코드 아래 규칙 줄", lambda: (has('id="btRules"'), has("이 방 규칙")))
+    check("상단 HUD 규칙 한 줄(색상·속도·방해)", lambda: (has("roomRuleText"), has("liveColors"), has("liveSpeed")))
+    check("결과 카드에 이 방의 규칙", lambda: (has("방이었어요"), has("같은 규칙")))
+    check("방 규칙이 양쪽 게임에 적용(낙하 속도·색상 수)", lambda: (has("battleSpeed"), has("battleColors")))
     check("대기 화면 방 규칙(방해뿌요 ON/OFF) 표시", lambda: (has('id="btMode"'), has("순수 점수")))
     check("점수 어택 모드", lambda: _has_any(html, ["스코어", "score"]))
     check("localStorage 저장(최고점/설정)", lambda: has("localStorage"))
@@ -161,6 +171,9 @@ def _routes():
     assert "X-User" in src, "X-User 사용자 구분 없음"
     assert "sqlite3" in src, "SQLite 저장 없음"
     assert "clean_ojama" in src and "ojama" in src, "app.py 방해뿌요 ON/OFF 옵션 없음"
+    assert "clean_speed" in src and "SPEED_CHOICES" in src, "app.py 낙하 속도 규칙 없음"
+    assert "ALTER TABLE rooms ADD COLUMN speed" in src, "app.py speed 칸 마이그레이션 없음"
+    assert "ALTER TABLE rooms ADD COLUMN colors" in src, "app.py colors 칸 마이그레이션 없음"
 
 
 def _settings_saved(html):

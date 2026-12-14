@@ -49,6 +49,8 @@
     speed: 'normal',
     ojamaOn: true,          // AI 대전에서 방해뿌요 주고받기 (내 설정)
     battleOjama: true,      // 지금 하고 있는 피클 대전 방의 규칙 (방장이 정한다)
+    battleColors: null,     // 피클 대전 방의 색상 수 (null 이면 내 설정)
+    battleSpeed: null,      // 피클 대전 방의 낙하 속도 (null 이면 내 설정)
     board: null,
     pair: null,
     queue: [],
@@ -1567,26 +1569,52 @@
     }
   }
 
-  // 상단 HUD 의 방해뿌요 규칙 배지 — 피클 대전 방이 ON 인지 OFF(순수 대결)인지 또렷하게
+  // 상단 HUD 의 방 규칙 배지 — 색상 수·낙하 속도·방해뿌요를 한 줄로 (예: 4색 · 보통 · 방해 ON)
   function renderOjamaChip() {
     var el = $('ojamaChip');
     if (!el) return;
     var onScreen = S.mode === 'remote' &&
       (S.phase === 'ready' || S.phase === 'playing' || S.phase === 'paused');
-    if (!onScreen) { el.hidden = true; return; }
+    var was = !!el.hidden;
+    if (!onScreen) {
+      el.hidden = true;
+      if (!was && S.board) fitAll();   // 줄이 사라진 만큼 보드를 다시 맞춘다
+      return;
+    }
     el.hidden = false;
-    el.textContent = S.battleOjama ? '😈 방해 ON' : '😈 방해 OFF';
-    el.title = S.battleOjama
-      ? '이 방은 방해뿌요 켜짐 — 연쇄로 서로 공격해요'
-      : '이 방은 방해뿌요 꺼짐 — 순수 점수·생존 대결';
+    el.textContent = roomRuleText();
+    el.title = '이 방의 규칙 — ' + roomRuleText() +
+      (S.battleOjama
+        ? '\n방해뿌요 켜짐: 연쇄로 서로 공격해요'
+        : '\n방해뿌요 꺼짐: 순수 점수·생존 대결');
     el.className = 'ojama-chip ' + (S.battleOjama ? 'on' : 'off');
+    if (was) fitAll();                 // 규칙 줄이 생긴 만큼 보드를 다시 맞춘다
   }
 
   /* ------------------------------------------------------------------ game */
   function dropInterval() {
-    var sp = SPEEDS[S.speed] || SPEEDS.normal;
+    var sp = SPEEDS[liveSpeedKey()] || SPEEDS.normal;
     var base = 760 - (S.level - 1) * 52;
     return clamp(Math.round(base * sp.factor), sp.min, sp.max);
+  }
+
+  // 피클 대전 중에는 방 규칙(색상 수·낙하 속도)이 양쪽에 똑같이 적용된다
+  function liveColors() {
+    return (S.mode === 'remote' && S.battleColors) ? S.battleColors : S.colorCount;
+  }
+
+  function liveSpeedKey() {
+    return (S.mode === 'remote' && S.battleSpeed && SPEEDS[S.battleSpeed]) ? S.battleSpeed : S.speed;
+  }
+
+  function speedLabel(key) {
+    return (SPEEDS[key] || SPEEDS.normal).label;
+  }
+
+  // 상단 HUD·대기 화면·결과 카드에 한 줄로 보이는 방 규칙
+  function roomRuleText() {
+    return liveColors() + '색 · ' + speedLabel(liveSpeedKey()) +
+      ' · ' + (S.battleOjama ? '방해 ON' : '방해 OFF');
   }
 
   // 방해뿌요를 주고받는 판인가 — 피클 대전은 그 방의 규칙, AI 대전은 내 설정
@@ -1610,7 +1638,7 @@
     S.fx = { falls: [], pops: [], particles: [], flashes: [], squash: [] };
     S.rng = C.makeRng(opts.seed ? (Number(opts.seed) >>> 0) : ((Date.now() ^ 0x9e3779b9) >>> 0));
     S.queue = [];
-    C.fillQueue(S.queue, S.rng, S.colorCount, 3);
+    C.fillQueue(S.queue, S.rng, liveColors(), 3);
     S.pair = null;
     S.aiFlash = 0;
     S.newRecord = false;
@@ -1661,7 +1689,7 @@
 
   function spawn() {
     if (S.phase !== 'playing') return;
-    var colors = C.nextFromQueue(S.queue, S.rng, S.colorCount);
+    var colors = C.nextFromQueue(S.queue, S.rng, liveColors());
     var p = C.spawnPair(colors[0], colors[1]);
     if (!C.canPlace(S.board, p)) { endGame('lose'); return; }
     S.pair = p;
@@ -2438,7 +2466,9 @@
   function beginBattle(opts) {
     opts = opts || {};
     S.mode = 'remote';
-    if (opts.colors) S.colorCount = opts.colors;
+    // 방 규칙 — 방장이 정한 색상 수·낙하 속도·방해뿌요를 양쪽에 똑같이 강제한다
+    S.battleColors = opts.colors ? (parseInt(opts.colors, 10) === 5 ? 5 : 4) : null;
+    S.battleSpeed = SPEEDS[opts.speed] ? opts.speed : null;
     S.battleOjama = opts.ojama === undefined || opts.ojama === null ? true : !!Number(opts.ojama);
     startGame({ seed: opts.seed, wait: true });
     S.phase = 'ready';
@@ -2469,7 +2499,10 @@
   window.PuyoGame = {
     state: function () { return S; },
     colors: function () { return S.colorCount; },
-    setColors: function (n) { S.colorCount = n; },
+    setColors: function (n) {
+      S.colorCount = parseInt(n, 10) === 5 ? 5 : 4;
+      saveSetting('puyo.colors', S.colorCount);
+    },
     speed: function () { return S.speed; },
     speedMs: function () { return dropInterval(); },
     ojama: function () { return !!S.ojamaOn; },
@@ -2481,6 +2514,14 @@
     setRoomOjama: function (on) {
       S.battleOjama = !!on;
       renderOjamaChip();
+    },
+    liveColors: liveColors,
+    liveSpeed: liveSpeedKey,
+    speedLabel: speedLabel,
+    roomRule: roomRuleText,
+    setSpeed: function (key) {
+      S.speed = SPEEDS[key] ? key : 'normal';
+      saveSetting('puyo.speed', S.speed);
     },
     mode: function () { return S.mode; },
     phase: function () { return S.phase; },

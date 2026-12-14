@@ -19,13 +19,20 @@
   var SYNC_MS = 1000;        // 대전 중 보드 동기화 (0.8~1.2초)
   var SYNC_GAP = 220;        // 연속 요청 최소 간격
   var NAME_KEY = 'puyo.name';
+  // 로비의 낙하 속도 칩 — [서버 값, 이름, 설명, 칩 id 꼬리]
+  var SPEED_META = [
+    ['slow', '느림', '아이와 천천히', 'Slow'],
+    ['normal', '보통', '기본 속도', 'Normal'],
+    ['fast', '빠름', '숙련자용', 'Fast']
+  ];
 
   var S = {
     active: false,
     screen: 'off',          // off | lobby | wait | result
     phase: 'off',           // off | lobby | waiting | countdown | playing | over
     room: null,
-    colors: 4,
+    colors: G.colors(),     // 색상 수 — 방을 만들 때 방장이 정한다(처음엔 내 설정)
+    speed: G.speed(),       // 낙하 속도 slow / normal / fast
     ojama: G.ojama() ? 1 : 0,   // 방해뿌요 규칙 — 방을 만들 때 방장이 정한다(기본=내 설정)
     seed: null,
     me: null,
@@ -81,6 +88,26 @@
         throw new Error('서버 응답을 읽지 못했어요.');
       });
     });
+  }
+
+  /* ── 방 규칙 ─────────────────────────────────────────────────────── */
+  // 로비에서 방장이 고른 규칙(색상 수·낙하 속도·방해뿌요)을 한 줄로
+  function ruleText() {
+    return S.colors + '색 · ' + G.speedLabel(S.speed) + ' · ' + (S.ojama ? '방해 ON' : '방해 OFF');
+  }
+
+  function ruleNote() {
+    return '방 규칙: ' + ruleText() +
+      (S.ojama
+        ? ' — 연쇄를 지으면 상대에게 방해뿌요가 날아가요.'
+        : ' — 방해 없이 순수 점수·생존 대결! (참가하면 그 방 규칙을 따라요)');
+  }
+
+  // 내 설정으로 되돌린다 — 방에서 나온 뒤 다음 방 만들 때 쓰는 값
+  function resetRules() {
+    S.colors = G.colors();
+    S.speed = G.speed();
+    S.ojama = G.ojama() ? 1 : 0;
   }
 
   function savedName() {
@@ -153,6 +180,7 @@
     G.beginBattle({
       seed: S.seed,
       colors: S.colors,
+      speed: S.speed,
       ojama: S.ojama,
       name: S.opp ? S.opp.name : '상대',
       code: S.room
@@ -198,7 +226,7 @@
       // 방이 사라졌다 (내가 나갔거나 3시간이 지남)
       var wasPlaying = S.phase === 'playing' || S.phase === 'countdown';
       S.room = null; S.me = null; S.opp = null; S.result = null; S.phase = 'lobby';
-      S.ojama = G.ojama() ? 1 : 0;
+      resetRules();
       resetRound();
       if (wasPlaying) {
         G.stopBattle();
@@ -214,13 +242,14 @@
       S.phase = 'lobby';
       api('room/leave', {}).catch(function () {});
       S.room = null;
-      S.ojama = G.ojama() ? 1 : 0;
+      resetRules();
       return;
     }
 
     if (S.room && S.room !== p.room) resetRound();
     S.room = p.room;
-    S.colors = p.colors || 4;
+    S.colors = (p.colors === 5 || p.colors === 4) ? Number(p.colors) : S.colors;
+    if (p.speed && G.speedLabel(p.speed)) S.speed = p.speed;
     if (p.ojama !== undefined && p.ojama !== null) S.ojama = Number(p.ojama) ? 1 : 0;
     G.setRoomOjama(!!S.ojama);
     if (p.seed) S.seed = p.seed;
@@ -441,6 +470,14 @@
 
   function lobbyHtml() {
     var on = !!S.ojama;
+    var colorChips = [['4', '4색', '쉬움'], ['5', '5색', '표준']].map(function (m) {
+      return '<button class="chip" id="btC' + m[0] + '" type="button" data-bcmd="colors:' + m[0] + '" aria-pressed="' + (String(S.colors) === m[0]) + '">' +
+        m[1] + '<small>' + m[2] + '</small></button>';
+    }).join('');
+    var speedChips = SPEED_META.map(function (m) {
+      return '<button class="chip" id="btSp' + m[3] + '" type="button" data-bcmd="speed:' + m[0] + '" aria-pressed="' + (S.speed === m[0]) + '">' +
+        m[1] + '<small>' + m[2] + '</small></button>';
+    }).join('');
     return '' +
       '<div class="card battle-card">' +
         '<div class="battle-hero"><i class="bh b0"></i><i class="bh b1"></i><i class="bh b2"></i><i class="bh b3"></i><b>VS</b></div>' +
@@ -449,11 +486,13 @@
         '<label class="field"><span>내 이름</span>' +
           '<input id="btName" type="text" maxlength="12" autocomplete="off" placeholder="이름" value="">' +
         '</label>' +
+        '<div class="group"><span class="glabel">색상 수</span><div class="chips">' + colorChips + '</div></div>' +
+        '<div class="group"><span class="glabel">낙하 속도</span><div class="chips">' + speedChips + '</div></div>' +
         '<div class="group"><span class="glabel">방해뿌요</span><div class="chips">' +
           '<button class="chip" id="btOjOn" type="button" data-bcmd="ojama:on" aria-pressed="' + on + '">켜기<small>연쇄로 서로 공격</small></button>' +
           '<button class="chip" id="btOjOff" type="button" data-bcmd="ojama:off" aria-pressed="' + (!on) + '">끄기<small>순수 점수 대결</small></button>' +
         '</div></div>' +
-        '<p class="hint" id="btOjNote">' + ojamaNote() + '</p>' +
+        '<p class="hint" id="btOjNote">' + ruleNote() + '</p>' +
         '<button class="primary" type="button" data-bcmd="create">🏠 방 만들기</button>' +
         '<button class="ghost" type="button" data-bcmd="quick">⚡ 빠른 대전</button>' +
         '<div class="join-row">' +
@@ -465,27 +504,46 @@
       '</div>';
   }
 
-  function ojamaNote() {
-    return S.ojama
-      ? '방해뿌요 켜기 — 방을 만들면 연쇄로 상대에게 방해뿌요가 날아가요.'
-      : '방해뿌요 끄기 — 방을 만들면 방해 없이 순수 점수·생존 대결! (참가하면 그 방 규칙을 따라요)';
-  }
-
   // 방장이 방해뿌요 ON/OFF 를 고른다 — 내 설정으로도 저장해 다음 방 만들 때 그대로 쓴다
   function setOjama(on) {
     S.ojama = on ? 1 : 0;
     G.setOjamaPref(!!on);
-    paintOjamaChips();
+    paintLobby();
   }
 
-  function paintOjamaChips() {
-    var on = !!S.ojama;
-    var onBtn = document.getElementById('btOjOn');
-    var offBtn = document.getElementById('btOjOff');
-    if (onBtn) onBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (offBtn) offBtn.setAttribute('aria-pressed', on ? 'false' : 'true');
+  // 색상 수·낙하 속도도 방장이 고르고, 내 설정으로 저장해 다음에 그대로 쓴다
+  function setLobbyColors(n) {
+    S.colors = Number(n) === 5 ? 5 : 4;
+    G.setColors(S.colors);
+    paintLobby();
+  }
+
+  function setLobbySpeed(key) {
+    S.speed = G.speedLabel(key) ? key : 'normal';
+    G.setSpeed(S.speed);
+    paintLobby();
+  }
+
+  function press(id, on) {
+    var btn = document.getElementById(id);
+    if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function paintLobby() {
+    press('btC4', S.colors === 4);
+    press('btC5', S.colors === 5);
+    press('btSpSlow', S.speed === 'slow');
+    press('btSpNormal', S.speed === 'normal');
+    press('btSpFast', S.speed === 'fast');
+    press('btOjOn', !!S.ojama);
+    press('btOjOff', !S.ojama);
     var note = document.getElementById('btOjNote');
-    if (note) note.textContent = ojamaNote();
+    if (note) note.textContent = ruleNote();
+  }
+
+  // 예전 이름 — 로비를 다시 칠하는 것은 paintLobby 하나로
+  function paintOjamaChips() {
+    paintLobby();
   }
 
   function waitHtml() {
@@ -493,6 +551,7 @@
       '<div class="card battle-card">' +
         '<p class="glabel">방 코드</p>' +
         '<div class="room-code" id="btRoom">----</div>' +
+        '<p class="room-rules" id="btRules">4색 · 보통 · 방해 ON</p>' +
         '<p class="sub" id="btWaitNote">상대에게 이 코드를 알려 주세요</p>' +
         '<p class="room-mode" id="btMode">😈 방해뿌요 ON</p>' +
         '<div class="seat-list">' +
@@ -525,7 +584,8 @@
         '</div>' +
         '<button class="primary" type="button" data-bcmd="rematch">🔁 다시 대전</button>' +
         '<button class="ghost" type="button" data-bcmd="leave">나가기</button>' +
-        '<div class="hint">' + (S.ojama ? '😈 방해뿌요 ON 방이었어요' : '😈 방해뿌요 OFF — 순수 점수 대결이었어요') + '<br>다시 대전은 둘 다 <b>준비</b>를 누르면 시작해요.</div>' +
+        '<div class="hint">' + ruleText() + ' 방이었어요<br>다시 대전해도 <b>같은 규칙</b>으로 시작해요 — 둘 다 <b>준비</b>를 누르면 시작!' +
+        '</div>' +
       '</div>';
   }
 
@@ -574,6 +634,8 @@
   function updateWait() {
     var room = document.getElementById('btRoom');
     if (room) room.textContent = S.room || '----';
+    var rules = document.getElementById('btRules');
+    if (rules) rules.textContent = '이 방 규칙 · ' + ruleText();
     var mode = document.getElementById('btMode');
     if (mode) {
       mode.textContent = S.ojama ? '😈 방해뿌요 ON — 연쇄로 서로 공격해요' : '😈 방해뿌요 OFF — 순수 점수·생존 대결!';
@@ -658,12 +720,12 @@
 
   function doCreate() {
     G.unlock();
-    call('room/create', { name: nameValue(), colors: G.colors(), ojama: S.ojama });
+    call('room/create', { name: nameValue(), colors: S.colors, speed: S.speed, ojama: S.ojama });
   }
 
   function doQuick() {
     G.unlock();
-    call('room/quick', { name: nameValue(), colors: G.colors(), ojama: S.ojama });
+    call('room/quick', { name: nameValue(), colors: S.colors, speed: S.speed, ojama: S.ojama });
   }
 
   function doJoin() {
@@ -698,7 +760,7 @@
       S.me = null;
       S.opp = null;
       S.result = null;
-      S.ojama = G.ojama() ? 1 : 0;   // 다음에 방을 만들 때는 내 설정으로 돌아간다
+      resetRules();   // 다음에 방을 만들 때는 내 설정으로 돌아간다
       S.phase = 'lobby';
       S.screen = 'none';
       resetRound();
@@ -737,6 +799,8 @@
       else if (cmd === 'quick') doQuick();
       else if (cmd === 'ojama:on') setOjama(1);
       else if (cmd === 'ojama:off') setOjama(0);
+      else if (cmd.indexOf('colors:') === 0) setLobbyColors(cmd.slice(7));
+      else if (cmd.indexOf('speed:') === 0) setLobbySpeed(cmd.slice(6));
       else if (cmd === 'join') doJoin();
       else if (cmd === 'ready') doReady();
       else if (cmd === 'leave') doLeave(false);
@@ -788,7 +852,8 @@
         active: S.active, screen: S.screen, phase: S.phase, room: S.room,
         me: S.me, opp: S.opp, result: S.result, startAt: S.startAt,
         cd: S.cdShown, playing: S.playing, overSent: S.overSent,
-        outbox: S.outbox.length, pendingConsume: S.pendingConsume, ojama: S.ojama
+        outbox: S.outbox.length, pendingConsume: S.pendingConsume,
+        colors: S.colors, speed: S.speed, ojama: S.ojama
       };
     },
     countdownText: function () { return el.cdNum ? el.cdNum.textContent : null; }
