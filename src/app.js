@@ -70,6 +70,7 @@
   try { S.best = parseInt(localStorage.getItem('puyo.best') || '0', 10) || 0; } catch (e) { S.best = 0; }
 
   var SPRITES = {};
+  var FACES = {};
 
   /* --------------------------------------------------------------- helpers */
   function readPref(key, fallback) {
@@ -213,6 +214,7 @@
       S.cell = cell;
       S.pad = pad;
       SPRITES = {};
+      FACES = {};
       TRAY.key = '';
     }
     sizeCanvas(boardCanvas, COLS * S.cell + S.pad * 2, ROWS * S.cell + S.pad * 2);
@@ -227,7 +229,7 @@
     var d2 = Math.round(d1 * 0.66);
     S.nextD1 = d1;
     S.nextD2 = d2;
-    if (d1 !== S.nextCell) { S.nextCell = d1; SPRITES = {}; }
+    if (d1 !== S.nextCell) { S.nextCell = d1; SPRITES = {}; FACES = {}; }
     var nw = Math.round(d1);
     var nh = Math.round(d1 * 2 + d1 * 0.34 + d2 * 2 + d1 * 0.1);
     ng = sizeCanvas(nextCanvas, nw, nh);
@@ -490,28 +492,77 @@
     { ew: 0.245, eh: 0.295, lid: 0.16, pupil: 0.64, brow: 'sly', mouth: 'smirk', blush: 0, sparkle: 1 }
   ];
 
-  // 흰자 — 구형 음영
-  function eyeWhite(g, cx, cy, ew, eh) {
-    var white = g.createRadialGradient(cx - ew * 0.35, cy - eh * 0.45, ew * 0.08, cx, cy, eh * 1.15);
+  /* 얼굴 그라데이션은 색·크기마다 한 번만 만들어 재사용한다.
+     매 프레임 새로 만들면 뿌요 60개 × 눈 2개로 부담이 커진다(실측 56→41fps).
+     눈 안쪽 그라데이션은 단위 원 좌표로 만들어 두고, 눈 크기만큼 scale 해서 쓴다. */
+  function faceKit(g, color, size) {
+    var cache = g.__faceKit || (g.__faceKit = {});
+    var key = color + '|' + size;
+    var k = cache[key];
+    if (k) return k;
+    var r = size * PUYO_R;
+    var f = FACE[color] || FACE[0];
+    var pal = PALETTE[color] || PALETTE[0];
+
+    var white = g.createRadialGradient(-0.35, -0.45, 0.08, 0, 0, 1.15);
     white.addColorStop(0, '#ffffff');
     white.addColorStop(0.68, '#f4f8ff');
     white.addColorStop(1, '#c6d2e6');
-    g.beginPath();
-    g.ellipse(cx, cy, ew, eh, 0, 0, Math.PI * 2);
-    g.fillStyle = white;
-    g.fill();
-  }
 
-  // 동공 — 그라데이션 + 아래쪽 반사 테두리 + 캐치라이트(별 반짝임 옵션)
-  function eyePupil(g, cx, cy, pr, sparkle) {
-    var pupil = g.createRadialGradient(cx - pr * 0.25, cy - pr * 0.4, pr * 0.08, cx, cy, pr);
+    var pupil = g.createRadialGradient(-0.25, -0.4, 0.08, 0, 0, 1);
     pupil.addColorStop(0, '#5a3378');
     pupil.addColorStop(0.45, '#2c1440');
     pupil.addColorStop(1, '#150620');
+
+    var shade = g.createLinearGradient(0, -1, 0, 0.4);
+    shade.addColorStop(0, 'rgba(55,15,85,.26)');
+    shade.addColorStop(1, 'rgba(55,15,85,0)');
+
+    var lid = null;
+    if (f.lid > 0) {
+      lid = g.createLinearGradient(0, -1, 0, Math.max(-0.99, -1 + 2 * f.lid));
+      lid.addColorStop(0, pal.mid);
+      lid.addColorStop(1, pal.deep);
+    }
+
+    var mouth = null;
+    if (f.mouth === 'grin' || f.mouth === 'open') {
+      var mh = f.mouth === 'open' ? r * 0.20 : r * 0.165;
+      var my = r * 0.37;
+      mouth = g.createLinearGradient(0, my, 0, my + mh * 1.6);
+      mouth.addColorStop(0, '#7d0f2c');
+      mouth.addColorStop(0.7, '#4d0619');
+      mouth.addColorStop(1, '#2c0210');
+    }
+
+    k = { r: r, f: f, pal: pal, white: white, pupil: pupil, shade: shade, lid: lid, mouth: mouth };
+    cache[key] = k;
+    return k;
+  }
+
+  // 흰자 — 구형 음영 (단위 원 + scale)
+  function eyeWhite(g, cx, cy, ew, eh, k) {
+    g.save();
+    g.translate(cx, cy);
+    g.scale(ew, eh);
     g.beginPath();
-    g.ellipse(cx, cy, pr * 0.9, pr, 0, 0, Math.PI * 2);
-    g.fillStyle = pupil;
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fillStyle = k.white;
     g.fill();
+    g.restore();
+  }
+
+  // 동공 — 그라데이션 + 아래쪽 반사 테두리 + 캐치라이트(별 반짝임 옵션)
+  function eyePupil(g, cx, cy, pr, sparkle, k) {
+    g.save();
+    g.translate(cx, cy);
+    g.scale(Math.max(0.4, pr * 0.9), pr);
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fillStyle = k.pupil;
+    g.fill();
+    g.restore();
+
     g.beginPath();
     g.arc(cx, cy + pr * 0.18, pr * 0.78, Math.PI * 0.12, Math.PI * 0.88);
     g.strokeStyle = 'rgba(160,210,255,.36)';
@@ -563,25 +614,26 @@
   }
 
   // 반쯤 감긴 눈꺼풀 — 몸통 색으로 위를 덮고 아래로 처지는 곡선을 남긴다
-  function eyelid(g, cx, cy, ew, eh, lid, pal) {
-    var lidY = cy - eh + eh * 2 * lid;
+  function eyelid(g, cx, cy, ew, eh, k) {
+    var lid = k.f.lid;
+    var ly = -1 + 2 * lid;   // 단위 원(반지름 1)에서의 눈꺼풀 높이
     g.save();
+    g.translate(cx, cy);
+    g.scale(ew, eh);
     g.beginPath();
-    g.ellipse(cx, cy, ew, eh, 0, 0, Math.PI * 2);
+    g.arc(0, 0, 1, 0, Math.PI * 2);
     g.clip();
     g.beginPath();
-    g.moveTo(cx - ew - 2, cy - eh - 2);
-    g.lineTo(cx + ew + 2, cy - eh - 2);
-    g.lineTo(cx + ew + 2, lidY + eh * 0.05);
-    g.quadraticCurveTo(cx, lidY - eh * 0.26, cx - ew - 2, lidY + eh * 0.05);
+    g.moveTo(-2, -2);
+    g.lineTo(2, -2);
+    g.lineTo(2, ly + 0.05);
+    g.quadraticCurveTo(0, ly - 0.26, -2, ly + 0.05);
     g.closePath();
-    var lg = g.createLinearGradient(0, cy - eh, 0, lidY);
-    lg.addColorStop(0, pal.mid);
-    lg.addColorStop(1, pal.deep);
-    g.fillStyle = lg;
+    g.fillStyle = k.lid;
     g.fill();
     g.restore();
-    // 눈꺼풀 선
+
+    var lidY = cy - eh + eh * 2 * lid;
     g.beginPath();
     g.moveTo(cx - ew, lidY + eh * 0.06);
     g.quadraticCurveTo(cx, lidY - eh * 0.24, cx + ew, lidY + eh * 0.06);
@@ -592,7 +644,7 @@
   }
 
   // 입 — 종류별로 벌린 입/새침한 입/씨익 웃는 입
-  function drawMouth(g, r, kind) {
+  function drawMouth(g, r, kind, k) {
     var my = r * 0.37;
     var lw = Math.max(0.8, r * 0.058);
     g.lineCap = 'round';
@@ -634,33 +686,29 @@
     g.quadraticCurveTo(0, my + mh * 2.0, mw, my);
     g.quadraticCurveTo(0, my - mh * 0.18, -mw, my);
     g.closePath();
-    var inner = g.createLinearGradient(0, my, 0, my + mh * 1.6);
-    inner.addColorStop(0, '#7d0f2c');
-    inner.addColorStop(0.7, '#4d0619');
-    inner.addColorStop(1, '#2c0210');
-    g.fillStyle = inner;
+    g.fillStyle = k && k.mouth ? k.mouth : '#4d0619';
     g.fill();
 
-    g.save();
+    // 이빨 — 입 윗부분을 따라가는 띠(클립 없이 경로로)
     g.beginPath();
     g.moveTo(-mw, my);
-    g.quadraticCurveTo(0, my + mh * 2.0, mw, my);
-    g.quadraticCurveTo(0, my - mh * 0.18, -mw, my);
+    g.quadraticCurveTo(0, my + mh * 0.55, mw, my);
+    g.lineTo(mw * 0.92, my + mh * 0.42);
+    g.quadraticCurveTo(0, my + mh * 0.95, -mw * 0.92, my + mh * 0.42);
     g.closePath();
-    g.clip();
-    g.fillStyle = 'rgba(255,255,255,.9)';
-    g.fillRect(-mw, my - mh * 0.2, mw * 2, mh * 0.55);
+    g.fillStyle = 'rgba(255,255,255,.88)';
+    g.fill();
     if (kind === 'open') {
+      // 혀
       g.beginPath();
-      g.ellipse(0, my + mh * 1.4, mw * 0.55, mh * 0.5, 0, 0, Math.PI * 2);
+      g.ellipse(0, my + mh * 1.35, mw * 0.5, mh * 0.45, 0, 0, Math.PI * 2);
       g.fillStyle = '#ff6b8e';
       g.fill();
     }
-    g.restore();
   }
 
-  function drawEyes(g, r, color, look, blink, mood) {
-    if (color === OJAMA) {
+  function paintFace(g, r, color, closed) {
+    if (color === OJAMA || color === 'ojama') {
       // 째려보는 눈 + 눈 밑 그늘
       var ox = r * 0.33, oy = -r * 0.02;
       [-1, 1].forEach(function (s) {
@@ -685,12 +733,13 @@
       return;
     }
 
-    var f = FACE[color] || FACE[0];
-    var pal = PALETTE[color] || PALETTE[0];
+    var size = Math.max(8, Math.round(r / PUYO_R));
+    var k = faceKit(g, color, size);
+    var f = k.f;
+    var pal = k.pal;
+    r = k.r;
     var ex = r * 0.315, ey = -r * 0.015;
-    var px = (look ? look.x : 0) * r * 0.09;
-    var py = (look ? look.y : 0) * r * 0.09;
-    var closed = blink < 0.55;
+    var px = 0, py = 0;
 
     // 볼터치
     if (f.blush) {
@@ -731,29 +780,17 @@
 
       var ew = Math.max(1.2, r * f.ew), eh = Math.max(1.4, r * f.eh);
 
-      // 눈두덩 그림자
-      g.beginPath();
-      g.ellipse(cx, cy - eh * 0.55, ew * 1.25, eh * 0.6, 0, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(40,0,60,.10)';
-      g.fill();
+      eyeWhite(g, cx, cy, ew, eh, k);
 
-      eyeWhite(g, cx, cy, ew, eh);
-
-      // 눈 안쪽 그늘
-      g.save();
+      // 눈 안쪽 그늘 — 흰자 타원에 그대로 채운다(클립 없이)
       g.beginPath();
       g.ellipse(cx, cy, ew, eh, 0, 0, Math.PI * 2);
-      g.clip();
-      var shade = g.createLinearGradient(0, cy - eh, 0, cy + eh * 0.4);
-      shade.addColorStop(0, 'rgba(55,15,85,.26)');
-      shade.addColorStop(1, 'rgba(55,15,85,0)');
-      g.fillStyle = shade;
-      g.fillRect(cx - ew, cy - eh, ew * 2, eh * 2);
-      g.restore();
+      g.fillStyle = k.shade;
+      g.fill();
 
-      eyePupil(g, cx + px, cy + py, Math.max(0.7, eh * f.pupil), f.sparkle);
+      eyePupil(g, cx + px, cy + py, Math.max(0.7, eh * f.pupil), f.sparkle, k);
 
-      if (f.lid > 0) eyelid(g, cx, cy, ew, eh, f.lid, pal);
+      if (f.lid > 0) eyelid(g, cx, cy, ew, eh, k);
 
       // 눈 테두리
       g.beginPath();
@@ -791,7 +828,7 @@
       sparkle(g, r * 0.46, -r * 0.44, Math.max(0.55, r * 0.085), 0.8);
     }
 
-    drawMouth(g, r, f.mouth);
+    drawMouth(g, r, f.mouth, k);
   }
 
   /* --------------------------------------------------------------- drawing */
@@ -1047,6 +1084,23 @@
     }
   }
 
+  // 얼굴을 한 번 구워 두고 매 프레임 drawImage 로 찍는다(눈·입을 매 프레임 그리면 무겁다)
+  function faceSprite(key, size, closed) {
+    var id = key + '@' + size + (closed ? 'c' : 'o');
+    if (FACES[id]) return FACES[id];
+    var box = size * SPRITE_PAD;
+    var cv = document.createElement('canvas');
+    var ss = Math.max(16, Math.round(box * 2));
+    cv.width = ss;
+    cv.height = ss;
+    var g = cv.getContext('2d');
+    g.scale(ss / box, ss / box);
+    g.translate(box / 2, box / 2);
+    paintFace(g, size * PUYO_R, key, closed);
+    FACES[id] = cv;
+    return cv;
+  }
+
   function drawPuyo(g, cx, cy, size, color, opts) {
     opts = opts || {};
     var key = color === OJAMA ? 'ojama' : color;
@@ -1061,7 +1115,11 @@
     g.scale(sx, sy);
     g.drawImage(sp, -box / 2, -box / 2, box, box);
     if (opts.eyes !== false) {
-      drawEyes(g, size * PUYO_R, color === OJAMA ? OJAMA : color, opts.look, opts.blink === undefined ? 1 : opts.blink, opts.mood);
+      var blink = opts.blink === undefined ? 1 : opts.blink;
+      var fs = faceSprite(key, Math.max(8, Math.round(size)), blink < 0.55);
+      var lx = (opts.look ? opts.look.x : 0) * size * 0.05;
+      var ly = (opts.look ? opts.look.y : 0) * size * 0.05;
+      g.drawImage(fs, -box / 2 + lx, -box / 2 + ly, box, box);
     }
     g.restore();
   }

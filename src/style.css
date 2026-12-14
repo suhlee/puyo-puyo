@@ -139,8 +139,8 @@ body {
 body::before {
   content: "";
   position: fixed;
-  left: 0;
-  right: 0;
+  left: -300px;
+  right: -300px;
   top: 0;
   height: 62vh;
   pointer-events: none;
@@ -163,8 +163,8 @@ body::before {
 body::after {
   content: "";
   position: fixed;
-  left: 0;
-  right: 0;
+  left: -520px;
+  right: -520px;
   top: 0;
   height: 50vh;
   pointer-events: none;
@@ -183,13 +183,14 @@ body::after {
   animation: cloudDriftSlow 230s linear infinite;
 }
 
+/* 타일 한 장만큼 통째로 밀어(합성 레이어) 다시 그리지 않고도 끊김 없이 흐른다 */
 @keyframes cloudDrift {
-  from { background-position-x: 0; }
-  to { background-position-x: -300px; }
+  from { transform: translateX(0); }
+  to { transform: translateX(-300px); }
 }
 @keyframes cloudDriftSlow {
-  from { background-position-x: 140px; }
-  to { background-position-x: -380px; }
+  from { transform: translateX(0); }
+  to { transform: translateX(-520px); }
 }
 
 .app {
