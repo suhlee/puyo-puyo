@@ -726,10 +726,268 @@ body.vs .rail-left { display: flex; }
 }
 .hint b { color: var(--card-ink); }
 
+/* --------------------------------------------------- 피클 대전 (duel.js) */
+
+/* 상단 방 코드 표시 */
+.room-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #6b2bd8, #3a1470);
+  color: #fff;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  box-shadow: 0 3px 10px rgba(70, 20, 140, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  white-space: nowrap;
+}
+.room-chip[hidden] { display: none; }
+.room-chip b {
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  font-weight: 400;
+}
+
+/* 왼쪽 위 상대 패널 — 점수 줄 */
+.opp-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1.1;
+  color: var(--ink-dim);
+  font-size: 8px;
+}
+.opp-score[hidden] { display: none; }
+.opp-score b {
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+body.battle .rail-left { display: flex; width: 72px; }
+body.battle .ai-level { font-weight: 700; color: var(--pink-deep); }
+
+/* 동시 출발 카운트다운 */
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 6;
+  background: radial-gradient(circle at 50% 46%, rgba(20, 6, 40, 0.5), rgba(20, 6, 40, 0.18) 55%, transparent 78%);
+}
+.countdown[hidden] { display: none; }
+
+.cd-num {
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 86px;
+  line-height: 1;
+  color: #fff;
+  text-shadow:
+    0 0 18px rgba(255, 255, 255, 0.9),
+    0 4px 0 var(--pink-deep),
+    0 10px 30px rgba(255, 60, 130, 0.8);
+}
+.cd-num.pop { animation: cdPop 0.42s cubic-bezier(0.2, 1.5, 0.4, 1); }
+
+@keyframes cdPop {
+  0% { transform: scale(0.45); opacity: 0.2; }
+  55% { transform: scale(1.16); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.cd-tip {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* 대전 카드 */
+.card.battle-card {
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(255, 110, 180, 0.22), transparent 70%),
+    var(--card-bg);
+  border-color: rgba(255, 150, 210, 0.75);
+}
+
+.battle-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 46px;
+  margin-bottom: 2px;
+}
+.battle-hero .bh {
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 50% / 46% 46% 58% 58%;
+  box-shadow: inset -2px -3px 6px rgba(0, 0, 0, 0.28), inset 2px 2px 6px rgba(255, 255, 255, 0.6);
+  animation: bhBob 1.9s ease-in-out infinite;
+}
+.battle-hero .bh.b0 { background: radial-gradient(circle at 34% 30%, #ffd3db, #ff5f76 62%, #b7153a); }
+.battle-hero .bh.b1 { background: radial-gradient(circle at 34% 30%, #bcffd2, #3fd875 62%, #0d7f3f); animation-delay: 0.2s; }
+.battle-hero .bh.b2 { background: radial-gradient(circle at 34% 30%, #c9e8ff, #48a6ff 62%, #0f4fc4); animation-delay: 0.4s; }
+.battle-hero .bh.b3 { background: radial-gradient(circle at 34% 30%, #fff4bb, #ffcb2e 62%, #c18400); animation-delay: 0.6s; }
+.battle-hero b {
+  position: absolute;
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 17px;
+  color: #fff;
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 10px var(--pink), 0 2px 0 var(--pink-deep), 0 0 20px rgba(255, 90, 200, 0.8);
+}
+
+@keyframes bhBob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.04); }
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--chip);
+  border: 1.5px solid var(--line);
+  text-align: left;
+}
+.field span {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.field input,
+.code-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--card-ink);
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 16px;
+  padding: 2px 0;
+  outline: none;
+}
+.field input::placeholder,
+.code-input::placeholder { font-family: Pretendard, sans-serif; font-size: 12px; color: var(--ink-dim); opacity: 0.8; }
+
+.join-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  align-items: stretch;
+}
+.join-row .code-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--chip);
+  color: var(--card-ink);
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 20px;
+  letter-spacing: 0.34em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.join-row .join-btn {
+  width: auto;
+  margin-top: 0;
+  flex: 0 0 78px;
+  padding: 10px 8px;
+}
+
+.ghost.subtle {
+  margin-top: 10px;
+  border-style: dashed;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.room-code {
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 44px;
+  line-height: 1.05;
+  letter-spacing: 0.18em;
+  margin: 2px 0 4px 4px;
+  color: #fff;
+  background: linear-gradient(180deg, #7a5cff, #3a1470);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(255, 255, 255, 0.9)) drop-shadow(0 4px 14px rgba(90, 30, 180, 0.45));
+  font-variant-numeric: tabular-nums;
+}
+
+.seat-list {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.seat {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--chip);
+  text-align: center;
+  line-height: 1.3;
+}
+.seat b {
+  display: block;
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--card-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seat span { font-size: 10px; color: var(--ink-dim); }
+.seat.on {
+  border-color: #ff9ecb;
+  background: linear-gradient(180deg, rgba(255, 111, 164, 0.24), rgba(255, 111, 164, 0.1));
+  box-shadow: 0 0 0 2px rgba(255, 111, 164, 0.18);
+}
+.seat.on span { color: var(--pink-deep); font-weight: 700; }
+.seat.empty { opacity: 0.65; border-style: dashed; }
+
+.primary.ready-on {
+  background: linear-gradient(180deg, #b6ffcd, #38b74a 60%, #1d7d2e);
+  color: #04331a;
+  box-shadow: 0 5px 0 #0a5a22, 0 12px 24px rgba(30, 180, 90, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.hint-battle {
+  border: 1px solid rgba(255, 120, 190, 0.4);
+  background: linear-gradient(180deg, rgba(255, 111, 164, 0.14), rgba(140, 60, 255, 0.08));
+  margin-bottom: 8px;
+}
+.hint-battle b { color: var(--pink-deep); }
+
 /* 넓은 화면 */
 @media (min-width: 620px) {
   .app { max-width: 720px; padding: 14px 18px calc(14px + var(--safe-b)); }
   .rail { width: 86px; }
+  body.battle .rail-left { width: 104px; }
   .logo { font-size: 25px; }
   #score { font-size: 26px; }
   .card { max-width: 380px; }
@@ -745,6 +1003,7 @@ body.vs .rail-left { display: flex; }
 
 @media (max-width: 380px) {
   .rail { width: 50px; }
+  body.battle .rail-left { width: 62px; }
   .score-box { min-width: 78px; padding: 3px 8px; }
   #score { font-size: 18px; }
   .toggle { padding: 0 7px; }

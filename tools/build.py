@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""index.html 빌드: template + style.css + puyo-core.js + app.js 를 하나로 합친다.
+"""index.html 빌드: template + style.css + puyo-core.js + app.js + duel.js 를 하나로 합친다.
 
-미니앱은 'index.html + sounds/' 만 있으면 되고, 저장소에는 원본(src/)과
-빌드 결과(index.html)를 함께 둔다.
+미니앱은 'index.html + sounds/ + app.py(피클 대전 backend)' 만 있으면 되고,
+저장소에는 원본(src/)과 빌드 결과(index.html)를 함께 둔다.
 
 사용법: python3 tools/build.py
 """
@@ -29,7 +29,8 @@ def build() -> str:
     html = html.replace("__STYLE__", read("style.css").strip())
     html = html.replace("__CORE__", BANNER + read("puyo-core.js").strip())
     html = html.replace("__APP__", BANNER + read("app.js").strip())
-    for marker in ("__STYLE__", "__CORE__", "__APP__"):
+    html = html.replace("__DUEL__", BANNER + read("duel.js").strip())
+    for marker in ("__STYLE__", "__CORE__", "__APP__", "__DUEL__"):
         if marker in html:
             raise SystemExit(f"치환 실패: {marker}")
     out = os.path.join(ROOT, "index.html")
@@ -47,6 +48,9 @@ def sync_mini_app() -> None:
     if os.path.isdir(dst_sounds):
         shutil.rmtree(dst_sounds)
     shutil.copytree(src_sounds, dst_sounds)
+    backend = os.path.join(ROOT, "app.py")
+    if os.path.exists(backend):
+        shutil.copy2(backend, os.path.join(MINI_DIR, "app.py"))
     print(f"  ✔ mini-apps/puyo-puyo/ (index.html + {len(os.listdir(dst_sounds))}개 사운드)")
 
 

@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""피클 대전 — 페이지 코드를 그대로 돌리는 headless 통합 테스트.
+
+브라우저(캔버스·DOM) 대신 `tests/page_env.js` 의 최소 대역 위에서 **빌드된 index.html 의
+스크립트를 실제로 실행**하고, 두 기기(quickjs 컨텍스트 2개)가 같은 backend(app.py)를
+Flask test client 로 부르게 해서 대전 한 판을 처음부터 끝까지 돌린다.
+
+확인하는 것
+  1. 로비 → 방 만들기 → 다른 사람이 코드로 참가
+  2. 둘 다 준비 → 서버 시각 기준 3·2·1 카운트다운 → 양쪽 동시 시작
+  3. 보드(6×13)·점수 동기화 — 상대 보드가 내 화면 상태에 들어옴
+  4. 연쇄 → 방해뿌요가 상대에게 예고되고, 상대가 착지하면 내 판에 떨어짐(예고 감소)
+  5. 한쪽이 차서 게임오버 → 서버가 승패 확정 → 승리/패배 카드
+  6. 다시 대전 → 같은 방에서 준비부터
+
+사용법: python3 tests/battle_flow.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+
+import quickjs
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PASS = 0
+FAIL: list[str] = []
+
+
+def check(name, cond, detail=""):
+    global PASS
+    if cond:
+        PASS += 1
+        print(f"  ✓ {name}")
+    else:
+        FAIL.append(f"{name}{(' → ' + str(detail)) if detail else ''}")
+        print(f"  ✗ {name} {detail}")
+
+
+def load_backend(data_dir: str):
+    import importlib.util
+
+    os.environ["DATA_DIR"] = data_dir
+    spec = importlib.util.spec_from_file_location("puyo_app_flow", os.path.join(ROOT, "app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.app.config.update(TESTING=True)
+    return module
+
+
+def script_blocks() -> list[str]:
+    """빌드된 index.html 의 <script> 본문(코어·앱·대전)을 그대로 꺼낸다."""
+    with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+    assert len(blocks) == 3, f"스크립트 블록 {len(blocks)}개"
+    return blocks
+
+
+class Device:
+    """한 사람의 폰 화면 — quickjs 컨텍스트 하나."""
+
+    def __init__(self, user: str, backend, env_js: str, blocks: list[str]):
+        self.user = user
+        self.backend = backend
+        self.ctx = quickjs.Context()
+        self.ctx.add_callable("__http", self.http)
+        self.ctx.add_callable("__sleep", lambda ms: time.sleep(max(0, ms) / 1000.0))
+        self.ctx.eval(env_js)
+        for block in blocks:
+            self.ctx.eval(block)
+
+    # 페이지의 fetch('api/...') → 실제 backend 호출
+    def http(self, method: str, url: str, body: str) -> str:
+        path = "/" + str(url).lstrip("/")
+        headers = {"X-User": self.user}
+        client = self.backend.app.test_client()
+        if str(method).upper() == "GET":
+            res = client.get(path, headers=headers)
+        else:
+            res = client.post(path, data=body or "{}", headers=dict(headers, **{"Content-Type": "application/json"}))
+        return res.get_data(as_text=True)
+
+    def eval(self, js: str):
+        return self.ctx.eval(js)
+
+    def pump(self, ms: int):
+        self.ctx.eval(f"pump({int(ms)})")
+
+    def bcmd(self, cmd: str):
+        return self.ctx.eval(f"__bcmd({json.dumps(cmd)})")
+
+    def dcmd(self, cmd: str):
+        return self.ctx.eval(f"__dcmd({json.dumps(cmd)})")
+
+    def fill(self, el_id: str, value: str):
+        return self.ctx.eval(f"__fill({json.dumps(el_id)}, {json.dumps(value)})")
+
+    def text(self, el_id: str) -> str:
+        return str(self.ctx.eval(f"__text({json.dumps(el_id)})"))
+
+    def hidden(self, el_id: str) -> bool:
+        return bool(self.ctx.eval(f"__hidden({json.dumps(el_id)})"))
+
+    def overlay(self) -> str:
+        return str(self.ctx.eval("__overlay()"))
+
+    def state(self) -> dict:
+        return json.loads(self.ctx.eval("JSON.stringify(window.PuyoBattle.state())"))
+
+    def game(self) -> dict:
+        return json.loads(self.ctx.eval(
+            "JSON.stringify({phase: __PUYO__.phase, mode: __PUYO__.mode, score: __PUYO__.score,"
+            " chain: __PUYO__.chainBest, pending: __PUYO__.pending,"
+            " cells: (__PUYO__.board||[]).reduce(function(n,row){return n + row.filter(function(v){return v!==null;}).length;},0),"
+            " ojama: (__PUYO__.board||[]).reduce(function(n,row){return n + row.filter(function(v){return v===-1;}).length;},0),"
+            " oppCells: (function(){var st=window.PuyoBattle.state(); return st.opp ? 1 : 0;})()})"
+        ))
+
+    def errors(self) -> list:
+        return json.loads(self.ctx.eval("__errorsText()"))
+
+    def frames(self, n: int = 1):
+        return self.ctx.eval(f"__frames({int(n)})")
+
+    def key(self, key: str):
+        return self.ctx.eval(f"__key({json.dumps(key)})")
+
+    def qtext(self, el_id: str, sel: str) -> str:
+        return str(self.ctx.eval(f"__qtext({json.dumps(el_id)}, {json.dumps(sel)})"))
+
+    def click(self, el_id: str):
+        return self.ctx.eval(f"__click({json.dumps(el_id)})")
+
+
+def main() -> None:
+    tmp = tempfile.mkdtemp(prefix="puyo-flow-")
+    backend = load_backend(tmp)
+    env_js = open(os.path.join(ROOT, "tests", "page_env.js"), encoding="utf-8").read()
+    blocks = script_blocks()
+
+    try:
+        print("[0] 두 화면 띄우기")
+        a = Device("player-a", backend, env_js, blocks)
+        b = Device("player-b", backend, env_js, blocks)
+        check("A: 페이지 스크립트가 오류 없이 로드", a.eval("typeof window.PuyoBattle") == "object")
+        check("B: 페이지 스크립트가 오류 없이 로드", b.eval("typeof window.PuyoBattle") == "object")
+        check("로드 중 페이지 오류 없음", a.errors() == [] and b.errors() == [], a.errors() + b.errors())
+        a.frames(3)
+        b.frames(3)
+        check("메뉴 렌더(캔버스) 오류 없음", a.errors() == [] and b.errors() == [], a.errors())
+
+        print("[1] 방 만들기 / 코드로 참가")
+        check("A: 모드 메뉴에 피클 대전", "피클 대전" in a.overlay())
+        check("A: 피클 대전 누르면 로비", a.dcmd("mode:remote") == "ok" and "방 만들기" in a.overlay())
+        a.pump(200)
+        check("A: 로비 폴링이 오류 없이 돎", a.errors() == [], a.errors())
+        a.fill("btName", "수형")
+        check("A: 방 만들기 요청", a.bcmd("create") == "ok")
+        a.pump(300)
+        code = a.text("btRoom").strip()
+        print("    방 코드:", code)
+        check("A: 4자리 방 코드 표시", bool(re.fullmatch(r"[A-Z0-9]{4}", code)), code)
+
+        b.dcmd("mode:remote")
+        b.pump(200)
+        b.fill("btName", "지은")
+        b.fill("btCode", code.lower())          # 소문자로 넣어도 대문자로 바뀌어야 한다
+        check("B: 코드 입력이 대문자로 정리됨", b.eval("document.getElementById('btCode').value") == code)
+        check("B: 참가 요청", b.bcmd("join") == "ok")
+        b.pump(300)
+        check("B: 같은 방에 들어감", b.state()["room"] == code, b.state().get("room"))
+        a.pump(1400)
+        check("A: 상대 이름이 보임", a.qtext("seatOpp", "b") == "지은", (a.qtext("seatOpp", "b"), a.state().get("opp")))
+        check("A: 좌석 2개", a.state()["me"] and a.state()["me"]["role"] == "host")
+
+        print("[2] 둘 다 준비 → 3·2·1 동시 출발")
+        check("A: 준비 누르기", a.bcmd("ready") == "ok")
+        a.pump(400)
+        check("A: 아직 대기", a.state()["phase"] == "waiting", a.state()["phase"])
+        check("B: 준비 누르기", b.bcmd("ready") == "ok")
+        b.pump(300)
+        check("B: 카운트다운 진입", b.state()["phase"] == "countdown", b.state()["phase"])
+        check("B: 카운트다운 UI 보임", b.hidden("countdown") is False)
+        a.pump(500)
+        check("A: 카운트다운 진입", a.state()["phase"] == "countdown", a.state()["phase"])
+        nums = set()
+        for _ in range(6):
+            nums.add(a.text("cdNum"))
+            a.pump(250)
+        print("    카운트다운:", sorted(nums))
+        check("A: 3·2·1 숫자가 흐름", bool(nums & {"3", "2", "1"}), nums)
+        a.pump(2000)
+        b.pump(1200)
+        ga, gb = a.game(), b.game()
+        check("A: 대전 시작", ga["phase"] == "playing", ga)
+        check("B: 대전 시작", gb["phase"] == "playing", gb)
+        check("A: mode=remote", ga["mode"] == "remote")
+        check("A: 상대 패널 표시", a.eval("document.getElementById('aiPanel').hidden") is False)
+        check("A: 상대 점수 칸 표시", a.eval("document.getElementById('oppScoreBox').hidden") is False)
+        check("A: 상단 방 코드", a.text("roomChipCode") == code, a.text("roomChipCode"))
+
+        print("[3] 보드·점수 실시간 동기화")
+        a.key(" ")
+        a.pump(400)
+        a.key("ArrowLeft")
+        a.key(" ")
+        a.pump(500)
+        a.key("ArrowRight")
+        a.key(" ")
+        a.pump(400)
+        a_cells = a.game()["cells"]
+        check("A: 하드드롭으로 뿌요가 쌓임", a_cells > 0, a_cells)
+        a.pump(1200)
+        b.pump(1400)
+        board_rows = json.loads(a.eval("JSON.stringify(window.PuyoGame.boardPack())"))
+        check("A: 보드 스냅샷 13줄×6칸", len(board_rows) == 13 and all(len(r) == 6 for r in board_rows), board_rows[:2])
+        check("B: A 의 보드 스냅샷을 받음", b.eval("!!window.PuyoBattle.oppBoard()") is True)
+        b_cells = b.eval("(function(){var bd=window.PuyoBattle.oppBoard(); return bd ? bd.reduce(function(n,r){return n+r.filter(function(v){return v!==null;}).length;},0) : -1;})()")
+        a_cells = a.game()["cells"]
+        print("    A 판 칸:", a_cells, "/ B 가 본 칸:", b_cells)
+        check("B 가 본 A 보드가 A 판과 같음", b_cells == a_cells, (a_cells, b_cells))
+        check("B: 상대 점수도 따라옴", b.state()["opp"]["score"] >= 0)
+
+        print("[4] 연쇄 → 방해뿌요")
+        # A 판에 3연쇄를 만들어 터뜨린다
+        a.eval("""
+          (function(){
+            var C = __PUYO_CORE__, S = __PUYO__;
+            S.board = C.createBoard(); S.anim = null; S.turn = null;
+            for (var r = 9; r <= 12; r++) S.board[r][0] = 0;
+            for (var r = 6; r <= 8; r++) S.board[r][0] = 1;
+            for (var r = 3; r <= 5; r++) S.board[r][0] = 2;
+            S.board[12][1] = 0; S.board[11][1] = 1; S.board[10][1] = 2;
+            S.pair = C.makePair(5, 2, 0, 3, 3); S.pairY = 2;
+          })()
+        """)
+        check("A: 쾅! 입력이 앱에 닿음", a.key(" ") > 0)
+        a.pump(3000)          # 연쇄 → finishTurn → 방해뿌요 전송
+        a.pump(600)
+        st_a = a.state()
+        print("    A 연쇄:", a.game()["chain"], "/ A 가 보낸 방해:", st_a["me"]["sent"], "/ outbox:", st_a["outbox"])
+        check("A: 연쇄 발생", a.game()["chain"] >= 2, a.game()["chain"])
+        b.pump(1600)
+        st_b = b.state()
+        print("    B 에게 온 예고:", st_b["me"]["incoming"], "/ B 판 예고:", b.game()["pending"])
+        check("B: 서버가 방해뿌요 예고", st_b["me"]["incoming"] > 0, st_b["me"]["incoming"])
+        check("B: 화면에 예고 숫자", b.game()["pending"] > 0, b.game()["pending"])
+        check("B: 😈 예고 표시가 보임", b.hidden("ojamaWarn") is False)
+
+        print("[5] B 가 착지하면 방해뿌요가 떨어진다")
+        before = b.game()["pending"]
+        b.key(" ")
+        b.pump(1600)
+        gb = b.game()
+        print("    B 판 방해뿌요:", gb["ojama"], "/ 예고:", before, "→", gb["pending"])
+        check("B: 방해뿌요가 내려와 쌓임", gb["ojama"] > 0, gb)
+        check("B: 떨어뜨린 만큼 예고가 줄어듦", gb["pending"] < before, (before, gb["pending"]))
+        b.pump(1400)
+        st_b2 = b.state()
+        check("B: 서버 쪽 예고도 줄어듦", st_b2["me"]["incoming"] < st_b["me"]["incoming"],
+              (st_b["me"]["incoming"], st_b2["me"]["incoming"]))
+
+        print("[6] A 가 차서 게임오버 → B 승리")
+        a.eval("""
+          (function(){ var C = __PUYO_CORE__, S = __PUYO__;
+            for (var c = 0; c < 6; c++) for (var r = 1; r < 13; r++) S.board[r][c] = (r * 2 + c) % 4;
+            S.pair = C.makePair(2, 2, 0, 0, 0); S.pairY = 2; })()
+        """)
+        a.key(" ")
+        a.pump(2600)
+        check("A: 판이 참", a.game()["phase"] == "over", a.game()["phase"])
+        a.pump(1200)
+        check("A: 패배 카드", "아쉽다!" in a.overlay(), a.overlay()[:120])
+        b.pump(2000)
+        check("B: 승리 카드", "이겼다!" in b.overlay(), b.overlay()[:120])
+        st_b3 = b.state()
+        check("B: 결과 winner=me", bool(st_b3["result"]) and st_b3["result"]["winner"] == "me", st_b3["result"])
+        check("B: 결과에 점수 담김", bool(st_b3["result"]) and "my_score" in st_b3["result"])
+
+        print("[7] 다시 대전")
+        check("B: 다시 대전 누르기", b.bcmd("rematch") == "ok")
+        b.pump(600)
+        check("B: 준비 화면으로", "id=\"btRoom\"" in b.overlay())
+        check("B: 같은 방 코드 유지", b.text("btRoom").strip() == code, b.text("btRoom"))
+        a.pump(1600)
+        check("A: 준비 화면으로", "id=\"btRoom\"" in a.overlay())
+        check("A: 점수 초기화", a.state()["me"]["score"] == 0)
+
+        print("[8] 준비 → 두 번째 판 시작")
+        a.bcmd("ready")
+        a.pump(300)
+        b.bcmd("ready")
+        b.pump(400)
+        a.pump(4200)
+        b.pump(1400)
+        check("A: 2판 시작", a.game()["phase"] == "playing", a.game()["phase"])
+        check("B: 2판 시작", b.game()["phase"] == "playing", b.game()["phase"])
+        check("A: 새 보드", a.game()["cells"] >= 0)
+
+        print("[9] 대전 중 기권 → 상대 승리")
+        check("A: 일시정지 버튼", a.click("btn-pause") > 0)
+        a.pump(200)
+        check("A: 일시정지 카드에 기권", "기권" in a.overlay(), a.overlay()[:160])
+        check("A: 기권 누르기", a.dcmd("forfeit") == "ok")
+        a.pump(800)
+        check("A: 방에서 나감", a.state()["room"] is None, a.state()["room"])
+        check("A: 모드 메뉴로 복귀", "피클 대전" in a.overlay() and "방 만들기" not in a.overlay(), a.overlay()[:120])
+        b.pump(1800)
+        check("B: 상대 기권으로 승리", bool(b.state()["result"]) and b.state()["result"]["winner"] == "me",
+              b.state()["result"])
+        check("B: 승리 카드", "이겼다!" in b.overlay(), b.overlay()[:120])
+
+        print("\n페이지 오류 점검")
+        for tag, dev in (("A", a), ("B", b)):
+            errs = dev.errors()
+            check(f"{tag}: 실행 중 페이지 오류 없음", errs == [], errs[:3])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    total = PASS + len(FAIL)
+    print(f"\n{'✅' if not FAIL else '❌'} {PASS}/{total} 통과")
+    if FAIL:
+        print("\n실패:")
+        for f in FAIL:
+            print("  -", f)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

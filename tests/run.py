@@ -3,13 +3,16 @@
 
 1) 게임 규칙(src/puyo-core.js)을 JS 엔진(quickjs)으로 실제 실행해 단위 테스트
 2) 빌드된 index.html 구조 검사 (외부 요청 0, alert/confirm/prompt 없음, iPhone 오디오, 안전영역 등)
-3) sounds/*.mp3 검사 (존재, 길이, 연쇄음이 올라가는 음정인지)
+3) 피클 대전 backend(app.py) API 테스트 — 방·준비·동기화·방해뿌요·승패
+4) 피클 대전 페이지 통합 테스트 — 진짜 페이지 JS 두 벌을 서버에 붙여 한 판 돌리기
+5) sounds/*.mp3 검사 (존재, 길이, 연쇄음이 올라가는 음정인지)
 
 사용법:  python3 tests/run.py            # 전체
         python3 tests/run.py --core     # 규칙 테스트만
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +40,7 @@ def check(name, fn):
 
 # --------------------------------------------------------------- core tests
 def run_core():
-    print("\n[1/3] 게임 규칙 단위 테스트 (src/puyo-core.js)")
+    print("\n[1/5] 게임 규칙 단위 테스트 (src/puyo-core.js)")
     try:
         import quickjs  # noqa: F401
     except ImportError:
@@ -71,7 +74,7 @@ def read_page():
 
 
 def run_page():
-    print("\n[2/3] index.html 검사")
+    print("\n[2/5] index.html 검사")
     html = read_page()
 
     def has(needle, msg=None):
@@ -117,6 +120,29 @@ def run_page():
     check("외부 링크 최소화(링크 0개)", lambda: html.count("<a ") == 0)
     check("html 파일 크기 60KB 이상(게임 포함)", lambda: os.path.getsize(os.path.join(ROOT, "index.html")) > 60000)
     check("sounds/ 폴더에 9개 파일", lambda: _sounds_exist())
+
+    # ---- 피클 대전 (원격 대전 · 방해뿌요) ----
+    check("모드 전환: 혼자 하기 / AI 대전 / 피클 대전", lambda: (has("혼자 하기"), has("AI 대전"), has("피클 대전")))
+    check("피클 대전 backend 경로(api/room/...)", lambda: (has("fetch('api/'"), has("'room/state'"), has("'room/sync'"), has("'room/create'")))
+    check("방 만들기/코드로 참가/빠른 대전", lambda: (has("방 만들기"), has("방 코드"), has("빠른 대전")))
+    check("동시 출발 카운트다운(3·2·1)", lambda: (has("id=\"countdown\""), has("cdNum"), has("동시에 시작")))
+    check("왼쪽 위 상대 미니 보드", lambda: (has("id=\"aiCanvas\""), has("oppInfo"), has("renderOpp")))
+    check("상대 점수·방해뿌요 예고", lambda: (has("id=\"oppScore\""), has("id=\"aiOjama\""), has("id=\"ojamaWarn\"")))
+    check("보드 스냅샷 전송(6×13 pack)", lambda: (has("packBoard"), has("boardPack")))
+    check("방해뿌요 주고받기·상쇄", lambda: (has("b.attack("), has("b.consume("), has("상쇄")))
+    check("승패 확정·다시 대전", lambda: (has("다시 대전"), has("winner"), has("기권")))
+    check("app.py backend 포함", lambda: os.path.exists(os.path.join(ROOT, "app.py")))
+    check("app.py 가 api/load·api/room 라우트 제공", lambda: _routes())
+
+
+def _routes():
+    with open(os.path.join(ROOT, "app.py"), encoding="utf-8") as f:
+        src = f.read()
+    for route in ('"/api/load"', '"/api/room/create"', '"/api/room/join"', '"/api/room/ready"',
+                  '"/api/room/sync"', '"/api/room/leave"', '"/api/room/rematch"'):
+        assert route in src, f"app.py 에 {route} 라우트 없음"
+    assert "X-User" in src, "X-User 사용자 구분 없음"
+    assert "sqlite3" in src, "SQLite 저장 없음"
 
 
 def _faces(html):
@@ -194,8 +220,32 @@ def dominant_freq(path):
         os.unlink(wav)
 
 
+def run_flow():
+    print("\n[4/5] 피클 대전 페이지 통합 테스트 (tests/battle_flow.py)")
+    path = os.path.join(ROOT, "tests", "battle_flow.py")
+    proc = subprocess.run([sys.executable, path], capture_output=True, text=True, cwd=ROOT)
+    output = (proc.stdout or "") + (proc.stderr or "")
+    lines = [line for line in output.strip().splitlines() if line.strip()]
+    shown = [line for line in lines if line.strip().startswith(("✗", "✅", "❌"))]
+    for line in shown[-6:]:
+        print("  " + line.strip())
+    if proc.returncode == 0:
+        global PASS
+        count = 0
+        for line in lines:
+            m = re.match(r"^[✅❌] (\d+)/(\d+) 통과", line.strip())
+            if m:
+                count = int(m.group(1))
+        PASS += count or 1
+        print(f"  → {count}개 대전 흐름 점검 통과")
+    else:
+        FAIL.append("피클 대전 페이지 통합 테스트 실패")
+        print("  ✗ tests/battle_flow.py 실패")
+        print(output[-3000:])
+
+
 def run_audio():
-    print("\n[3/3] 사운드 파일 검사 (sounds/*.mp3)")
+    print("\n[5/5] 사운드 파일 검사 (sounds/*.mp3)")
     sdir = os.path.join(ROOT, "sounds")
 
     def exists_all():
@@ -271,12 +321,36 @@ def run_audio():
     check("모든 파일이 mp3 코덱", mono_ok)
 
 
+def run_api():
+    print("\n[3/5] 피클 대전 backend API 테스트 (app.py)")
+    path = os.path.join(ROOT, "tests", "test_app.py")
+    proc = subprocess.run([sys.executable, path], capture_output=True, text=True, cwd=ROOT)
+    output = (proc.stdout or "") + (proc.stderr or "")
+    lines = [line for line in output.strip().splitlines() if line.strip()]
+    for line in lines[-3:]:
+        print("  " + line.strip())
+    if proc.returncode == 0:
+        global PASS
+        count = 0
+        for line in lines:
+            if line.startswith("Ran "):
+                count = int(line.split()[1])
+        PASS += count or 1
+        print(f"  → {count}개 API 테스트 통과")
+    else:
+        FAIL.append("app.py API 테스트 실패")
+        print("  ✗ app.py API 테스트 실패")
+        print(output)
+
+
 def main():
     only_core = "--core" in sys.argv
     print("🟣 뿌요뿌요 테스트")
     run_core()
     if not only_core:
         run_page()
+        run_api()
+        run_flow()
         run_audio()
     total = PASS + len(FAIL)
     print(f"\n{'✅' if not FAIL else '❌'} {PASS}/{total} 통과")

@@ -8,6 +8,8 @@
   var C = window.PuyoCore;
   var COLS = C.COLS, ROWS = C.ROWS, OJAMA = C.OJAMA;
   var $ = function (id) { return document.getElementById(id); };
+  // 피클 대전 모듈(duel.js) — 이 파일이 다 읽힌 뒤에 붙는다. 없으면 혼자 하기/AI 대전만.
+  function battle() { return window.PuyoBattle || null; }
 
   /* -------------------------------------------------------------- palette */
   var PALETTE = [
@@ -234,9 +236,9 @@
     var nh = Math.round(d1 * 2 + d1 * 0.34 + d2 * 2 + d1 * 0.1);
     ng = sizeCanvas(nextCanvas, nw, nh);
 
-    if (S.mode === 'vs') {
+    if (S.mode === 'vs' || S.mode === 'remote') {
       var aiW = Math.max(34, aiCanvas.parentElement.clientWidth - 10);
-      var aCell = clamp(Math.floor(aiW / COLS), 5, 12);
+      var aCell = clamp(Math.floor(aiW / COLS), 5, S.mode === 'remote' ? 15 : 12);
       S.aiCell = aCell;
       ag = sizeCanvas(aiCanvas, aCell * COLS, aCell * 12);
     }
@@ -1265,6 +1267,7 @@
     }
     renderNext();
     if (S.mode === 'vs') renderAI();
+    else if (S.mode === 'remote') renderOpp();
   }
 
   // 천장이 가까우면 위험 표시
@@ -1302,42 +1305,71 @@
   function renderAI() {
     var ai = S.ai;
     if (!ai) return;
-    var cell = S.aiCell;
-    var w = cell * COLS, h = cell * 12;
-    ag.clearRect(0, 0, w, h);
-    ag.fillStyle = 'rgba(10,6,20,.55)';
-    roundRect(ag, 0, 0, w, h, 6);
-    ag.fill();
-    ag.strokeStyle = 'rgba(255,255,255,.12)';
-    ag.stroke();
-    for (var r = 1; r < ROWS; r++) {
+    paintMiniBoard(ag, ai.board, S.aiCell, S.aiCell * COLS, S.aiCell * 12, { flash: S.aiFlash });
+  }
+
+  /* 미니 보드(6×12) 축소 렌더 — AI 대전과 피클 대전이 같은 그림을 쓴다 */
+  function paintMiniBoard(g, board, cell, w, h, opts) {
+    opts = opts || {};
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(10,6,20,.55)';
+    roundRect(g, 0, 0, w, h, 6);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.12)';
+    g.lineWidth = 1;
+    g.stroke();
+    var inset = Math.max(0.5, cell * 0.11);
+    var rad = Math.max(1.2, cell * 0.24);
+    for (var r = 1; r < ROWS && board; r++) {
       for (var c = 0; c < COLS; c++) {
-        var v = ai.board[r][c];
-        if (v === null) continue;
-        var x = c * cell + cell / 2, y = (r - 1) * cell + cell / 2;
+        var v = board[r][c];
+        if (v === null || v === undefined) continue;
         var pal = v === OJAMA ? OJAMA_PAL : PALETTE[v];
-        ag.beginPath();
-        ag.arc(x, y, cell * 0.46, 0, Math.PI * 2);
-        ag.fillStyle = pal.mid;
-        ag.fill();
-        ag.beginPath();
-        ag.arc(x - cell * 0.13, y - cell * 0.15, cell * 0.14, 0, Math.PI * 2);
-        ag.fillStyle = 'rgba(255,255,255,.55)';
-        ag.fill();
+        if (!pal) continue;
+        var x = c * cell + inset, y = (r - 1) * cell + inset;
+        var s = cell - inset * 2;
+        roundRect(g, x, y, s, s, rad);
+        g.fillStyle = pal.mid;
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,.5)';
+        g.beginPath();
+        g.arc(x + s * 0.32, y + s * 0.32, Math.max(0.5, s * 0.15), 0, Math.PI * 2);
+        g.fill();
       }
     }
-    // 위험 표시(천장이 가까우면 빨갛게)
-    var top = C.boardHeight(ai.board);
-    if (top >= 9) {
-      ag.fillStyle = 'rgba(255,60,90,' + (0.1 + 0.12 * Math.sin(now() / 180)).toFixed(3) + ')';
-      roundRect(ag, 0, 0, w, h, 6);
-      ag.fill();
+    if (board && C.boardHeight(board) >= 9) {
+      g.fillStyle = 'rgba(255,60,90,' + (0.1 + 0.12 * Math.sin(now() / 180)).toFixed(3) + ')';
+      roundRect(g, 0, 0, w, h, 6);
+      g.fill();
     }
-    if (S.aiFlash > 0) {
-      ag.fillStyle = 'rgba(255,220,120,' + (S.aiFlash * 0.5).toFixed(3) + ')';
-      roundRect(ag, 0, 0, w, h, 6);
-      ag.fill();
+    if (opts.flash > 0) {
+      g.fillStyle = 'rgba(255,220,120,' + (opts.flash * 0.5).toFixed(3) + ')';
+      roundRect(g, 0, 0, w, h, 6);
+      g.fill();
     }
+    if (opts.note) {
+      g.fillStyle = 'rgba(255,255,255,.5)';
+      g.font = Math.max(7, Math.round(cell * 1.15)) + 'px Jua, Pretendard, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(opts.note, w / 2, h / 2);
+    }
+  }
+
+  /* 피클 대전 — 왼쪽 위에 상대의 실시간 미니 보드·점수·들어올 방해뿌요 */
+  function renderOpp() {
+    var b = battle();
+    if (!b) return;
+    var info = b.oppInfo();
+    var board = b.oppBoard();
+    var cell = S.aiCell;
+    paintMiniBoard(ag, board, cell, cell * COLS, cell * 12, {
+      flash: b.oppFlash ? b.oppFlash() : 0,
+      note: board ? null : (info && info.left ? '나감' : '대기')
+    });
+    if ($('oppScore')) $('oppScore').textContent = info ? info.score.toLocaleString('ko-KR') : '0';
+    if ($('aiLevelLabel')) $('aiLevelLabel').textContent = b.oppStatusText ? b.oppStatusText() : '';
+    updateOjamaUI();
   }
 
   /* ---------------------------------------------------------------- effects */
@@ -1418,6 +1450,14 @@
       var g = $('aiGauge');
       $('aiOjama').textContent = '😈 ' + S.ai.pending;
       if (S.ai.pending > 0) g.classList.add('hot'); else g.classList.remove('hot');
+    } else if (S.mode === 'remote') {
+      // 상대의 방해뿌요 예고 — 내가 보낸 것이 상대에게 아직 떨어지지 않은 수
+      var b = battle();
+      var info = b ? b.oppInfo() : null;
+      var n = info ? info.incoming : 0;
+      var gauge = $('aiGauge');
+      $('aiOjama').textContent = '😈 ' + n;
+      if (n > 0) gauge.classList.add('hot'); else gauge.classList.remove('hot');
     }
   }
 
@@ -1427,7 +1467,8 @@
     return clamp(base, 130, 800);
   }
 
-  function startGame() {
+  function startGame(opts) {
+    opts = opts || {};
     S.phase = 'playing';
     S.board = C.createBoard();
     S.score = 0;
@@ -1438,12 +1479,13 @@
     S.anim = null;
     S.turn = null;
     S.fx = { falls: [], pops: [], particles: [], flashes: [] };
-    S.rng = C.makeRng((Date.now() ^ 0x9e3779b9) >>> 0);
+    S.rng = C.makeRng(opts.seed ? (Number(opts.seed) >>> 0) : ((Date.now() ^ 0x9e3779b9) >>> 0));
     S.queue = [];
     C.fillQueue(S.queue, S.rng, S.colorCount, 3);
     S.pair = null;
     S.aiFlash = 0;
     S.newRecord = false;
+    S.result = null;
 
     if (S.mode === 'vs') {
       var think = S.difficulty === 'easy' ? 1050 : S.difficulty === 'normal' ? 760 : 480;
@@ -1463,18 +1505,28 @@
         topWarn: false
       };
       $('aiPanel').hidden = false;
+      $('oppScoreBox').hidden = true;
+      $('oppLabel').textContent = '피클 AI';
       $('aiLevelLabel').textContent = S.difficulty === 'easy' ? '쉬움' : S.difficulty === 'normal' ? '보통' : '어려움';
+      $('aiGauge').hidden = false;
     } else {
       S.ai = null;
-      $('aiPanel').hidden = true;
+      $('aiPanel').hidden = S.mode !== 'remote';
     }
     document.body.classList.toggle('vs', S.mode === 'vs');
+    document.body.classList.toggle('battle', S.mode === 'remote');
 
     overlay.classList.remove('open');
     overlay.innerHTML = '';
     fitAll();
     updateHUD();
     updateOjamaUI();
+    if (opts.wait) {
+      // 피클 대전 — 서버가 정한 시작 시각까지 보드만 열어 두고 첫 뿌요를 기다린다
+      S.phase = 'ready';
+      S.pair = null;
+      return;
+    }
     spawn();
   }
 
@@ -1658,6 +1710,7 @@
     }
 
     var units = C.garbageFor(cleared, chain, allClear && cleared > 0);
+    var duel = S.mode === 'vs' || S.mode === 'remote';
     if (S.mode === 'vs' && units > 0) {
       var absorbed = Math.min(units, S.pending);
       S.pending -= absorbed;
@@ -1669,9 +1722,27 @@
       updateOjamaUI();
     }
 
-    if (S.mode === 'vs' && S.pending > 0) {
+    // 피클 대전 — 상대에게 보낼 방해뿌요. 내게 올 예고와 먼저 상쇄한다.
+    if (S.mode === 'remote' && units > 0) {
+      var b = battle();
+      var offset = Math.min(units, S.pending);
+      S.pending -= offset;
+      units -= offset;
+      if (offset > 0 && b) b.consume(offset);
+      if (units > 0) {
+        if (b) b.attack(units);
+        floatText('😈+' + units, COLS * S.cell * 0.5, S.cell * 0.6);
+        Sound.play('ojama');
+      } else if (offset > 0) {
+        floatText('상쇄!', COLS * S.cell * 0.5, S.cell * 0.6);
+      }
+      updateOjamaUI();
+    }
+
+    if (duel && S.pending > 0) {
       var n = Math.min(S.pending, 30);
       S.pending -= n;
+      if (S.mode === 'remote' && battle()) battle().consume(n);
       rainOjama(n);
       updateOjamaUI();
       Sound.play('ojama');
@@ -1758,6 +1829,8 @@
       try { localStorage.setItem('puyo.best', String(S.best)); } catch (e) {}
     }
     updateHUD();
+    // 피클 대전은 서버가 승패를 알려 줄 때 결과 카드를 연다(duel.js).
+    if (S.mode === 'remote' && battle()) { battle().onGameOver(result); return; }
     showOver();
   }
 
@@ -1766,9 +1839,12 @@
 
   function showMenu() {
     S.phase = 'menu';
+    document.body.classList.remove('battle');
+    $('roomChip').hidden = true;
     var modeChips = [
-      { v: 'solo', label: '1인 스코어', sub: '끝없이 도전' },
-      { v: 'vs', label: 'AI 대전', sub: '피클 AI와 대결' }
+      { v: 'solo', label: '혼자 하기', sub: '끝없이 도전' },
+      { v: 'vs', label: 'AI 대전', sub: '피클 AI와 대결' },
+      { v: 'remote', label: '피클 대전', sub: '친구와 원격' }
     ].map(function (m) {
       return '<button class="chip" type="button" data-cmd="mode:' + m.v + '" aria-pressed="' + (S.mode === m.v) + '">' +
         m.label + '<small>' + m.sub + '</small></button>';
@@ -1788,6 +1864,9 @@
             d[1] + '<small>' + d[2] + '</small></button>';
         }).join('') + '</div></div>';
     }
+    var remoteNote = S.mode === 'remote'
+      ? '<div class="hint hint-battle">🔴 <b>피클 대전</b> — 둘 다 이 미니앱을 열고 같은 방에 들어가면 서버 시계로 <b>3·2·1</b> 동시 출발! 상대 보드는 왼쪽 위에 보이고, 연쇄를 지으면 상대에게 <b>방해뿌요</b>가 떨어져요. 상대를 먼저 터뜨리면 내 승리!</div>'
+      : '';
     chunk(
       '<div class="card">' +
       '<h1>뿌요뿌요</h1>' +
@@ -1795,7 +1874,8 @@
       '<div class="group"><span class="glabel">모드</span><div class="chips">' + modeChips + '</div></div>' +
       '<div class="group"><span class="glabel">색상</span><div class="chips">' + colorChips + '</div></div>' +
       diffChips +
-      '<button class="primary" type="button" data-cmd="start">▶ 시작!</button>' +
+      remoteNote +
+      '<button class="primary" type="button" data-cmd="start">' + (S.mode === 'remote' ? '🎮 대전방 열기' : '▶ 시작!') + '</button>' +
       '<div class="best-line"><div>최고점<b>' + S.best.toLocaleString('ko-KR') + '</b></div>' +
       (S.ai ? '' : '') + '</div>' +
       '<div class="hint">◀ ▶ 이동 · ↻ ↺ 회전 · <b>쾅!</b> 한번에 내리기<br>화면을 밀거나 살짝 눌러도 조작할 수 있어요. 키보드: ← → / Z X / Space</div>' +
@@ -1824,15 +1904,20 @@
   }
 
   function showPause() {
+    var remote = S.mode === 'remote';
+    var opp = remote && battle() ? battle().oppInfo() : null;
     chunk(
       '<div class="card">' +
-      '<div class="hero-emoji">💤</div>' +
-      '<h1>잠깐 쉬는 중</h1>' +
-      '<p class="sub">숨 고르고 다시 시작해요</p>' +
+      '<div class="hero-emoji">' + (remote ? '⏳' : '💤') + '</div>' +
+      '<h1>' + (remote ? '잠깐 멈춤' : '잠깐 쉬는 중') + '</h1>' +
+      '<p class="sub">' + (remote ? '대전 중이에요 — 상대는 계속하고 있어요' : '숨 고르고 다시 시작해요') + '</p>' +
       '<div class="big-score">' + S.score.toLocaleString('ko-KR') + '</div>' +
+      (remote && opp ? '<div class="best-line"><div>상대 점수<b>' + opp.score.toLocaleString('ko-KR') + '</b></div></div>' : '') +
       '<button class="primary" type="button" data-cmd="resume">▶ 계속하기</button>' +
-      '<button class="ghost" type="button" data-cmd="start">처음부터</button>' +
-      '<button class="ghost" type="button" data-cmd="menu">모드 바꾸기</button>' +
+      (remote
+        ? '<button class="ghost" type="button" data-cmd="forfeit">🏳️ 기권하고 나가기</button>'
+        : '<button class="ghost" type="button" data-cmd="start">처음부터</button>' +
+          '<button class="ghost" type="button" data-cmd="menu">모드 바꾸기</button>') +
       '</div>'
     );
   }
@@ -1855,10 +1940,21 @@
     if (!btn) return;
     var cmd = btn.getAttribute('data-cmd');
     Sound.unlock();
-    if (cmd === 'start') { startGame(); return; }
+    if (cmd === 'start') {
+      if (S.mode === 'remote' && battle()) { battle().openLobby(); return; }
+      startGame();
+      return;
+    }
+    if (cmd === 'forfeit' && battle()) { battle().forfeit(); return; }
     if (cmd === 'resume') { togglePause(); return; }
     if (cmd === 'menu') { showMenu(); return; }
-    if (cmd.indexOf('mode:') === 0) { S.mode = cmd.slice(5); showMenu(); return; }
+    if (cmd.indexOf('mode:') === 0) {
+      S.mode = cmd.slice(5);
+      if (S.mode === 'remote' && battle()) { battle().openLobby(); return; }
+      document.body.classList.remove('battle');
+      showMenu();
+      return;
+    }
     if (cmd.indexOf('colors:') === 0) { S.colorCount = parseInt(cmd.slice(7), 10); showMenu(); return; }
     if (cmd.indexOf('diff:') === 0) { S.difficulty = cmd.slice(5); showMenu(); return; }
   });
@@ -1950,8 +2046,17 @@
   boardCanvas.addEventListener('pointercancel', function () { touch = null; });
 
   window.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && (S.phase === 'menu' || S.phase === 'over')) { startGame(); return; }
-    if (e.key === ' ' && S.phase === 'menu') { startGame(); e.preventDefault(); return; }
+    if (e.key === 'Enter' && (S.phase === 'menu' || S.phase === 'over')) {
+      if (S.mode === 'remote' && battle()) { battle().openLobby(); e.preventDefault(); return; }
+      startGame();
+      return;
+    }
+    if (e.key === ' ' && S.phase === 'menu') {
+      if (S.mode === 'remote' && battle()) { battle().openLobby(); e.preventDefault(); return; }
+      startGame();
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { togglePause(); return; }
     if (S.phase !== 'playing') return;
     if (e.key === 'ArrowLeft') { moveBy(-1); e.preventDefault(); }
@@ -2034,6 +2139,113 @@
     render();
     window.requestAnimationFrame(frame);
   }
+
+  /* -------------------------------------------------- 피클 대전 (duel.js 쪽) */
+  // 보드 스냅샷 — 13줄 × 6칸 문자(. 빈칸 / r,g,b,y,p 색 / o 방해뿌요). 서버와 같은 모양.
+  var CELL_CODE = ['.', 'r', 'g', 'b', 'y', 'p'];
+
+  function packBoard(board) {
+    if (!board) return null;
+    var rows = [];
+    for (var r = 0; r < ROWS; r++) {
+      var line = '';
+      for (var c = 0; c < COLS; c++) {
+        var v = board[r][c];
+        line += (v === null || v === undefined) ? '.' : (v === OJAMA ? 'o' : CELL_CODE[v + 1]);
+      }
+      rows.push(line);
+    }
+    return rows;
+  }
+
+  function unpackBoard(rows) {
+    if (!rows || !rows.length) return null;
+    var board = C.createBoard();
+    for (var r = 0; r < ROWS && r < rows.length; r++) {
+      var line = String(rows[r] || '');
+      for (var c = 0; c < COLS && c < line.length; c++) {
+        var ch = line.charAt(c);
+        if (ch === '.' || ch === ' ') board[r][c] = null;
+        else if (ch === 'o') board[r][c] = OJAMA;
+        else {
+          var i = CELL_CODE.indexOf(ch);
+          board[r][c] = i > 0 ? i - 1 : null;
+        }
+      }
+    }
+    return board;
+  }
+
+  // 대전 판을 연다 — 보드만 비워 두고 첫 뿌요는 서버가 정한 시작 시각에(beginPlay)
+  function beginBattle(opts) {
+    opts = opts || {};
+    S.mode = 'remote';
+    if (opts.colors) S.colorCount = opts.colors;
+    startGame({ seed: opts.seed, wait: true });
+    S.phase = 'ready';
+    if (opts.name) $('oppLabel').textContent = opts.name;
+    $('oppScoreBox').hidden = false;
+    $('oppScore').textContent = '0';
+    $('aiPanel').hidden = false;
+    $('roomChip').hidden = !opts.code;
+    if (opts.code) $('roomChipCode').textContent = opts.code;
+    updateOjamaUI();
+  }
+
+  function beginPlay() {
+    if (S.phase === 'playing') return;
+    S.phase = 'playing';
+    S.pair = null;
+    S.pending = S.pending || 0;
+    spawn();
+  }
+
+  function stopBattle() {
+    if (S.phase === 'playing' || S.phase === 'ready' || S.phase === 'paused') S.phase = 'over';
+    S.pair = null;
+  }
+
+  window.PuyoGame = {
+    state: function () { return S; },
+    colors: function () { return S.colorCount; },
+    setColors: function (n) { S.colorCount = n; },
+    mode: function () { return S.mode; },
+    phase: function () { return S.phase; },
+    score: function () { return S.score; },
+    chain: function () { return S.chainBest; },
+    best: function () { return S.best; },
+    boardPack: function () { return packBoard(S.board); },
+    unpackBoard: unpackBoard,
+    beginBattle: beginBattle,
+    beginPlay: beginPlay,
+    stopBattle: stopBattle,
+    setIncoming: function (n) {
+      S.pending = Math.max(0, Math.round(Number(n) || 0));
+      updateOjamaUI();
+    },
+    incoming: function () { return S.pending; },
+    setRoomChip: function (code) {
+      $('roomChip').hidden = !code;
+      if (code) $('roomChipCode').textContent = code;
+    },
+    setOppPanel: function (name) {
+      if (name) $('oppLabel').textContent = name;
+      $('oppScoreBox').hidden = false;
+      $('aiPanel').hidden = false;
+    },
+    countdown: function (on) { $('countdown').hidden = !on; },
+    card: chunk,
+    openOverlay: function (html) { chunk(html); },
+    closeOverlay: function () { overlay.classList.remove('open'); overlay.innerHTML = ''; },
+    overlayOpen: function () { return overlay.classList.contains('open'); },
+    callout: callout,
+    toast: function (msg) { floatText(msg, COLS * S.cell * 0.5, S.cell * 1.8); },
+    sfx: function (n) { Sound.play(n); },
+    unlock: function () { Sound.unlock(); },
+    showMenu: showMenu,
+    resize: fitAll,
+    updOjama: updateOjamaUI
+  };
 
   /* ------------------------------------------------------------------ init */
   Sound.init();
