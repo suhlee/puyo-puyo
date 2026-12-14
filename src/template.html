@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#150a24">
+<meta name="description" content="말랑말랑 젤리 뿌요뿌요 — 연쇄 퍼즐 아케이드">
+<title>뿌요뿌요</title>
+<style>
+__STYLE__
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="hud">
+    <div class="hud-left">
+      <div class="logo">뿌요뿌요</div>
+      <div class="score-box">
+        <span class="label">SCORE</span>
+        <span id="score">0</span>
+      </div>
+    </div>
+    <div class="hud-right">
+      <button id="btn-bgm" class="toggle" type="button" aria-pressed="true" title="배경음악 켜기/끄기">🎵<span>ON</span></button>
+      <button id="btn-sfx" class="toggle" type="button" aria-pressed="true" title="효과음 켜기/끄기">🔊<span>ON</span></button>
+      <button id="btn-pause" class="icon-btn" type="button" title="일시정지" aria-label="일시정지">⏸</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="rail rail-left">
+      <div class="ai-panel" id="aiPanel" hidden>
+        <div class="rail-label">피클 AI</div>
+        <canvas id="aiCanvas"></canvas>
+        <div class="gauge" id="aiGauge"><span id="aiOjama">😈 0</span></div>
+        <div class="ai-level" id="aiLevelLabel">쉬움</div>
+      </div>
+    </div>
+
+    <div class="board-wrap" id="boardWrap">
+      <canvas id="board"></canvas>
+      <div class="ojama-warn" id="ojamaWarn" hidden>😈 <b id="ojamaCount">0</b></div>
+      <div class="callout" id="callout"></div>
+      <div class="floaters" id="floaters"></div>
+    </div>
+
+    <div class="rail rail-right">
+      <div class="next-panel">
+        <div class="rail-label">NEXT</div>
+        <canvas id="nextCanvas"></canvas>
+      </div>
+      <div class="mini-stats">
+        <div><span>LV</span><b id="level">1</b></div>
+        <div><span>연쇄</span><b id="maxChain">0</b></div>
+        <div><span>최고점</span><b id="best">0</b></div>
+      </div>
+    </div>
+  </main>
+
+  <div class="overlay" id="overlay"></div>
+
+  <footer class="controls">
+    <button class="btn move" type="button" data-act="left" aria-label="왼쪽">◀</button>
+    <button class="btn rot" type="button" data-act="rotL" aria-label="반시계 회전">↺</button>
+    <button class="btn rot" type="button" data-act="rotR" aria-label="시계 회전">↻</button>
+    <button class="btn move" type="button" data-act="right" aria-label="오른쪽">▶</button>
+    <button class="btn soft" type="button" data-act="down" aria-label="아래로">▼</button>
+    <button class="btn hard" type="button" data-act="hard" aria-label="한번에 내리기">쾅!</button>
+  </footer>
+
+</div>
+
+<audio id="bgm" src="sounds/bgm.mp3" loop preload="auto"></audio>
+
+<script>
+__CORE__
+</script>
+<script>
+__APP__
+</script>
+</body>
+</html>

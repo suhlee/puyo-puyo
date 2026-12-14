@@ -1,0 +1,21 @@
+{
+  "name": "puyo-puyo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "말랑젤리 뿌요뿌요 — 연쇄 퍼즐 아케이드 (BGM·효과음 포함, 미니앱/웹)",
+  "keywords": [
+    "puyo-puyo",
+    "puzzle",
+    "game",
+    "canvas",
+    "chiptune",
+    "mini-app"
+  ],
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "sounds": "python3 tools/generate_sounds.py",
+    "test": "python3 tests/run.py",
+    "test:e2e": "python3 tools/e2e.py"
+  },
+  "license": "MIT"
+}

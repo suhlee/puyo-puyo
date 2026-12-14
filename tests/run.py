@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""뿌요뿌요 테스트 러너.
+
+1) 게임 규칙(src/puyo-core.js)을 JS 엔진(quickjs)으로 실제 실행해 단위 테스트
+2) 빌드된 index.html 구조 검사 (외부 요청 0, alert/confirm/prompt 없음, iPhone 오디오, 안전영역 등)
+3) sounds/*.mp3 검사 (존재, 길이, 연쇄음이 올라가는 음정인지)
+
+사용법:  python3 tests/run.py            # 전체
+        python3 tests/run.py --core     # 규칙 테스트만
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PASS = 0
+FAIL = []
+
+
+def check(name, fn):
+    global PASS
+    try:
+        fn()
+    except AssertionError as e:
+        FAIL.append(f"{name} → {e}")
+        print(f"  ✗ {name} → {e}")
+    except Exception as e:  # noqa: BLE001
+        FAIL.append(f"{name} → {type(e).__name__}: {e}")
+        print(f"  ✗ {name} → {type(e).__name__}: {e}")
+    else:
+        PASS += 1
+        print(f"  ✓ {name}")
+
+
+# --------------------------------------------------------------- core tests
+def run_core():
+    print("\n[1/3] 게임 규칙 단위 테스트 (src/puyo-core.js)")
+    try:
+        import quickjs  # noqa: F401
+    except ImportError:
+        FAIL.append("quickjs 미설치 → `pip install quickjs` 필요")
+        print("  ✗ quickjs 없음: pip install quickjs")
+        return
+
+    import quickjs
+
+    ctx = quickjs.Context()
+    with open(os.path.join(ROOT, "src", "puyo-core.js"), encoding="utf-8") as f:
+        ctx.eval(f.read())
+    with open(os.path.join(ROOT, "tests", "core.test.js"), encoding="utf-8") as f:
+        ctx.eval(f.read())
+    raw = ctx.eval("JSON.stringify(globalThis.__TEST_RESULT__)")
+    res = json.loads(raw)
+    global PASS
+    PASS += res["passed"]
+    for case in res["cases"]:
+        print("  " + ("✓ " if case.startswith("PASS") else "✗ ") + case.split(" ", 1)[1])
+    for f in res["failed"]:
+        FAIL.append(f)
+    print(f"  → {res['passed']}/{res['total']} 통과")
+
+
+# ------------------------------------------------------------ page checks
+def read_page():
+    path = os.path.join(ROOT, "index.html")
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def run_page():
+    print("\n[2/3] index.html 검사")
+    html = read_page()
+
+    def has(needle, msg=None):
+        assert needle in html, msg or f"'{needle}' 없음"
+
+    check("index.html 존재", lambda: has("<html", "html 태그 없음"))
+    check("data-wide (넓은 화면 대응)", lambda: has("data-wide", "<html data-wide> 표시 없음"))
+    check("한국어 제목", lambda: has("<title>", "title 없음"))
+    check("Pretendard·Jua 폰트 지정", lambda: (has("Pretendard"), has("Jua")))
+    check("iPhone 안전영역 여백", lambda: has("safe-area-inset-bottom"))
+    check("뷰포트 메타 + 확대 금지", lambda: has("user-scalable=no"))
+    check("외부 스크립트 없음", lambda: _no_match(html, ["<script src=\"http", "<link rel=\"stylesheet\" href=\"http"]))
+    check("외부 이미지/폰트 요청 없음", lambda: _no_match(html, ["src=\"http", "url(http", "@import"]))
+    check("alert/confirm/prompt 미사용", lambda: _no_match(html, ["alert(", "confirm(", "prompt("]))
+    check("BGM 오디오 엘리먼트 + loop", lambda: (has("sounds/bgm.mp3"), has("loop")))
+    check("첫 탭에서 오디오 잠금 해제", lambda: _has_any(html, ["unlockAudio", "unlock"]))
+    check("BGM ON/OFF 토글 존재", lambda: _has_any(html, ["id=\"btn-bgm\"", "btn-bgm"]))
+    check("효과음 ON/OFF 토글 존재", lambda: _has_any(html, ["id=\"btn-sfx\"", "btn-sfx"]))
+    check("<audio> 기반 재생(iPhone 대응)", lambda: has("new Audio(") or has("<audio"))
+    check("WebAudio 필수 의존 없음", lambda: _no_match(html, ["createOscillator", "createBufferSource"]))
+    check("터치 컨트롤 버튼", lambda: (has("data-act=\"left\""), has("data-act=\"right\""), has("data-act=\"hard\"")))
+    check("회전 버튼 좌/우", lambda: (has("data-act=\"rotL\""), has("data-act=\"rotR\"")))
+    check("키보드 조작 지원", lambda: (has("ArrowLeft"), has("ArrowRight"), has("ArrowDown")))
+    check("Z/X 회전 키", lambda: (has("'z'"), has("'x'")))
+    check("스와이프/탭 조작(포인터 이벤트)", lambda: (has("pointerdown"), has("pointermove"), has("touch-action")))
+    check("6×12 보드 + 숨은 줄 상수", lambda: (has("COLS = 6"), has("ROWS = 13")))
+    check("연쇄 콜아웃 문구", lambda: has("연쇄"))
+    check("방해뿌요 경고 표시", lambda: _has_any(html, ["방해", "ojama"]))
+    check("AI 대전 모드", lambda: _has_any(html, ["AI 대전", "vs"]))
+    check("4색/5색 선택", lambda: (has("4색"), has("5색")))
+    check("점수 어택 모드", lambda: _has_any(html, ["스코어", "score"]))
+    check("localStorage 저장(최고점/설정)", lambda: has("localStorage"))
+    check("파티클 코드", lambda: has("particles") or has("particle"))
+    check("뿌요 눈 그리기", lambda: has("drawEyes") or has("eyes"))
+    check("연결 브리지 그리기", lambda: has("bridge") or has("drawBridges"))
+    check("게임오버 처리", lambda: _has_any(html, ["gameover", "게임오버", "endGame"]))
+    check("9개 사운드 모두 참조", lambda: _all_sounds(html))
+    check("외부 링크 최소화(링크 0개)", lambda: html.count("<a ") == 0)
+    check("html 파일 크기 60KB 이상(게임 포함)", lambda: os.path.getsize(os.path.join(ROOT, "index.html")) > 60000)
+    check("sounds/ 폴더에 9개 파일", lambda: _sounds_exist())
+
+
+def _no_match(html, needles):
+    for n in needles:
+        assert n not in html, f"'{n}' 발견"
+
+
+def _has_any(html, needles):
+    assert any(n in html for n in needles), f"{needles} 중 아무것도 없음"
+
+
+SOUNDS = ["bgm", "rotate", "drop", "chain1", "chain2", "chain3", "chain4", "ojama", "gameover"]
+
+
+def _all_sounds(html):
+    # 효과음은 'sounds/' + 이름 + '.mp3' 로 동적 재생되므로 두 가지를 모두 확인
+    assert "sounds/bgm.mp3" in html, "BGM 경로 없음"
+    assert "'sounds/'" in html or '"sounds/"' in html, "효과음 경로 조합 없음"
+    for s in SOUNDS:
+        if s == "bgm":
+            continue
+        assert f"'{s}'" in html or f"\"{s}\"" in html, f"{s} 이름 없음"
+
+
+def _sounds_exist():
+    for s in SOUNDS:
+        assert os.path.exists(os.path.join(ROOT, "sounds", s + ".mp3")), f"sounds/{s}.mp3 없음"
+
+
+# ----------------------------------------------------------- audio checks
+def ffprobe_duration(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", path],
+        capture_output=True, text=True, check=True,
+    )
+    return float(json.loads(out.stdout)["format"]["duration"])
+
+
+def dominant_freq(path):
+    """가장 큰 소리가 나는 구간의 기본 주파수(대략)."""
+    import numpy as np  # noqa: PLC0415
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        wav = tmp.name
+    try:
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", path, "-ac", "1", "-ar", "44100", wav],
+            check=True, capture_output=True,
+        )
+        import wave
+
+        with wave.open(wav, "rb") as w:
+            n = w.getnframes()
+            data = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float64) / 32768.0
+        # 에너지가 큰 0.15초 창
+        win = int(0.15 * 44100)
+        if len(data) > win:
+            energy = np.convolve(data**2, np.ones(win) / win, mode="same")
+            start = int(np.argmax(energy))
+            seg = data[max(0, start - win // 2): start + win // 2]
+        else:
+            seg = data
+        seg = seg * np.hanning(len(seg))
+        spec = np.abs(np.fft.rfft(seg))
+        freqs = np.fft.rfftfreq(len(seg), 1 / 44100)
+        spec[freqs < 100] = 0
+        return float(freqs[int(np.argmax(spec))])
+    finally:
+        os.unlink(wav)
+
+
+def run_audio():
+    print("\n[3/3] 사운드 파일 검사 (sounds/*.mp3)")
+    sdir = os.path.join(ROOT, "sounds")
+
+    def exists_all():
+        for s in SOUNDS:
+            p = os.path.join(sdir, s + ".mp3")
+            assert os.path.exists(p), f"{s}.mp3 없음"
+            assert os.path.getsize(p) > 2000, f"{s}.mp3 너무 작음"
+
+    check("9개 mp3 모두 존재", exists_all)
+
+    def bgm_len():
+        d = ffprobe_duration(os.path.join(sdir, "bgm.mp3"))
+        assert 16.0 <= d <= 24.5, f"BGM 길이 {d:.1f}s (16~24초 목표)"
+
+    check("BGM 16~24초 루프", bgm_len)
+
+    def sfx_len():
+        for s in SOUNDS:
+            if s == "bgm":
+                continue
+            d = ffprobe_duration(os.path.join(sdir, s + ".mp3"))
+            assert d < 2.5, f"{s}.mp3 이 너무 김 ({d:.2f}s)"
+
+    check("효과음은 2.5초 미만", sfx_len)
+
+    def chain_pitch():
+        freqs = [dominant_freq(os.path.join(sdir, f"chain{i}.mp3")) for i in (1, 2, 3, 4)]
+        for a, b in zip(freqs, freqs[1:]):
+            assert b > a * 1.03, f"연쇄음이 올라가지 않음: {[round(f) for f in freqs]}"
+        return freqs
+
+    check("chain1→4 음정이 올라간다", chain_pitch)
+
+    def mono_ok():
+        for s in SOUNDS:
+            p = os.path.join(sdir, s + ".mp3")
+            out = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                 "stream=codec_name,sample_rate", "-of", "json", p],
+                capture_output=True, text=True, check=True,
+            )
+            st = json.loads(out.stdout)["streams"][0]
+            assert st["codec_name"] == "mp3", f"{s}: {st['codec_name']}"
+
+    check("모든 파일이 mp3 코덱", mono_ok)
+
+
+def main():
+    only_core = "--core" in sys.argv
+    print("🟣 뿌요뿌요 테스트")
+    run_core()
+    if not only_core:
+        run_page()
+        run_audio()
+    total = PASS + len(FAIL)
+    print(f"\n{'✅' if not FAIL else '❌'} {PASS}/{total} 통과")
+    if FAIL:
+        print("\n실패:")
+        for f in FAIL:
+            print("  -", f)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
