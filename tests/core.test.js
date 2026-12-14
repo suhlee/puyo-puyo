@@ -358,6 +358,38 @@
     eq(cells[1].r, 11);
   });
 
+  /* ---------------------------------------------------------- 퀵턴(180°) */
+
+  test('퀵턴: 자식이 있던 쪽이 뒤집힌다', function () {
+    var b = blank();
+    var p = C.makePair(2, 1, 0, 0, 1);        // 자식이 위
+    var q = C.quickTurn(b, p);
+    ok(q, '빈 보드에서는 성공');
+    eq(q.rot, 2);                            // 자식이 아래
+    eq(C.pairCells(q)[1].r, 2);
+    eq(q.a, 0); eq(q.b, 1);
+  });
+
+  test('퀵턴: 반대편이 막혀 뒤집을 수 없으면 두 색을 맞바꾼다', function () {
+    var b = blank();
+    var p = C.makePair(2, 2, 0, 0, 1);       // 축 (2,2), 자식 (1,2)
+    put(b, 3, 2, 2);                          // 축 바로 아래에 쌓인 뿌요 → 180° 불가
+    var q = C.quickTurn(b, p);
+    ok(q, '자리 그대로 색만 바뀐다');
+    eq(q.rot, 0);
+    eq(q.a, 1); eq(q.b, 0);
+    eq(C.canPlace(b, q), true, '바뀐 뿌요도 놓을 수 있다');
+  });
+
+  test('퀵턴: 뒤집을 자리가 모두 막혔으면 색만 바뀐다', function () {
+    var b = blank();
+    var p = C.makePair(2, 5, 1, 0, 1);
+    put(b, 5, 2, 2);
+    var q = C.quickTurn(b, p);
+    ok(q, '축 자리는 비어 있으므로 성공');
+    eq(q.a, 1); eq(q.b, 0);
+  });
+
   test('하드드롭은 쌓인 뿌요 위에 멈춘다', function () {
     var b = blank();
     stack(b, 2, 1, 3);

@@ -262,6 +262,8 @@ def seat(conn: sqlite3.Connection, code: str, user: str, name: str) -> str:
         raise ApiError("room_full", "이 방은 이미 두 명이에요.", 409)
     role = free[0]
     now = time.time()
+    # 그 자리에 남아 있던 기록(나갔거나 끝난 판)을 비우고 새로 앉힌다
+    conn.execute("DELETE FROM players WHERE code = ? AND role = ?", (code, role))
     conn.execute(
         "INSERT INTO players (code, role, user, name, ready, board, score, chain, dead,"
         " incoming, sent, seen_at, left_at)"
@@ -544,7 +546,8 @@ def api_join():
             )
             touch(conn, raw)
             return
-        if effective_phase(room, now) != "waiting" or room["start_at"] is not None:
+        phase = effective_phase(room, now)
+        if phase != "waiting" or room["start_at"] is not None:
             raise ApiError("already_started", "이미 시작한 방이에요.", 409)
         seat(conn, raw, user, name)
 
@@ -653,6 +656,7 @@ def api_sync():
         phase = effective_phase(room, now)
         if phase == "countdown":
             conn.execute("UPDATE rooms SET phase = 'playing' WHERE code = ?", (room["code"],))
+            phase = "playing"
 
         # 내 상태 반영
         sets = ["score = ?, chain = ?, seen_at = ?"]

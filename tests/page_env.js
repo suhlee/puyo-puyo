@@ -288,6 +288,19 @@ function __qtext(id, sel) {
   return el ? String(el.textContent || '') : '';
 }
 function __click(id) { return __fire((id || '') + ':click', { target: makeEl(id), preventDefault: function () {} }); }
+
+/* 포인터 입력 — 보드의 스와이프 핸들러로 (실제 손가락과 같은 길) */
+function __pointer(id, type, x, y) {
+  var list = __env.listeners[(id || '') + ':pointer' + type] || [];
+  var ev = {
+    clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+    preventDefault: function () {}, stopPropagation: function () {}
+  };
+  for (var i = 0; i < list.length; i++) {
+    try { list[i](ev); } catch (e) { __errors.push('pointer ' + type + ': ' + (e && e.stack ? e.stack : e)); }
+  }
+  return list.length;
+}
 function __hidden(id) { __scan(); return !!document.getElementById(id).hidden; }
 function __frames(n) {
   for (var i = 0; i < (n || 1); i++) {

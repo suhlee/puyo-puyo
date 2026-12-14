@@ -301,6 +301,27 @@ class BattleApiTest(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "already_started")
 
+    def test_finished_room_is_closed_to_new_people(self):
+        code = self.start()
+        self.post("u-host", "/api/room/sync", {"board": empty_board(), "over": 1})
+        data, status = self.post("u-new", "/api/room/join", {"code": code})
+        self.assertEqual(status, 409, data)
+        self.assertEqual(data["code"], "already_started")
+
+    def test_seat_is_reused_after_forfeit(self):
+        """대전 중 나간 사람 자리로 새 상대가 들어올 수 있다(기존 기록과 충돌하지 않는다)."""
+        code = self.start()
+        self.post("u-guest", "/api/room/leave", {})
+        data, _ = self.post("u-host", "/api/room/rematch", {})
+        self.assertEqual(data["phase"], "waiting")
+        data, status = self.post("u-other", "/api/room/join", {"code": code})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["seats"], 2)
+        self.assertEqual(data["me"]["role"], "guest")
+        self.post("u-host", "/api/room/ready", {"ready": 1})
+        data, _ = self.post("u-other", "/api/room/ready", {"ready": 1})
+        self.assertEqual(data["phase"], "countdown")
+
     def test_name_is_trimmed_and_capped(self):
         data, _ = self.post("u-host", "/api/room/create", {"name": "  " + "가" * 40, "colors": 4})
         self.assertEqual(len(data["me"]["name"]), self.mod.NAME_MAX)

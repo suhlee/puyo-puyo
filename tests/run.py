@@ -5,7 +5,8 @@
 2) 빌드된 index.html 구조 검사 (외부 요청 0, alert/confirm/prompt 없음, iPhone 오디오, 안전영역 등)
 3) 피클 대전 backend(app.py) API 테스트 — 방·준비·동기화·방해뿌요·승패
 4) 피클 대전 페이지 통합 테스트 — 진짜 페이지 JS 두 벌을 서버에 붙여 한 판 돌리기
-5) sounds/*.mp3 검사 (존재, 길이, 연쇄음이 올라가는 음정인지)
+5) 조작·연출 점검 — 스와이프 감도·퀵턴·NEXT 2쌍·방해뿌요 아이콘·전멸·위험 X
+6) sounds/*.mp3 검사 (존재, 길이, 연쇄음이 올라가는 음정인지)
 
 사용법:  python3 tests/run.py            # 전체
         python3 tests/run.py --core     # 규칙 테스트만
@@ -40,7 +41,7 @@ def check(name, fn):
 
 # --------------------------------------------------------------- core tests
 def run_core():
-    print("\n[1/5] 게임 규칙 단위 테스트 (src/puyo-core.js)")
+    print("\n[1/6] 게임 규칙 단위 테스트 (src/puyo-core.js)")
     try:
         import quickjs  # noqa: F401
     except ImportError:
@@ -74,7 +75,7 @@ def read_page():
 
 
 def run_page():
-    print("\n[2/5] index.html 검사")
+    print("\n[2/6] index.html 검사")
     html = read_page()
 
     def has(needle, msg=None):
@@ -133,6 +134,15 @@ def run_page():
     check("승패 확정·다시 대전", lambda: (has("다시 대전"), has("winner"), has("기권")))
     check("app.py backend 포함", lambda: os.path.exists(os.path.join(ROOT, "app.py")))
     check("app.py 가 api/load·api/room 라우트 제공", lambda: _routes())
+
+    # ---- 오리지널 요소·조작 ----
+    check("NEXT + 그 다음 2쌍 예고", lambda: (has("id=\"nextCanvas2\""), has("그 다음"), has("renderNext")))
+    check("퀵턴(빠른 두 번 회전)", lambda: (has("quickTurn"), has("퀵턴"), has("lastRotAt")))
+    check("착지 물컹(스쿼시)", lambda: (has("squash"), has("scaleX"), has("scaleY")))
+    check("위험 X 표시", lambda: (has("drawDanger"), has("dangerNoted")))
+    check("전멸 보너스 연출", lambda: (has("전멸 보너스"), has("allClear")))
+    check("방해뿌요 크기별 예고 아이콘", lambda: (has("ojamaIconsHTML"), has("oj-rock"), has("oj-big"), has("oj-small")))
+    check("스와이프 감도(임계값·축 고정)", lambda: (has("SWIPE_MIN"), has("SWIPE_COOLDOWN"), has("touch.axis")))
 
 
 def _routes():
@@ -221,7 +231,7 @@ def dominant_freq(path):
 
 
 def run_flow():
-    print("\n[4/5] 피클 대전 페이지 통합 테스트 (tests/battle_flow.py)")
+    print("\n[4/6] 피클 대전 페이지 통합 테스트 (tests/battle_flow.py)")
     path = os.path.join(ROOT, "tests", "battle_flow.py")
     proc = subprocess.run([sys.executable, path], capture_output=True, text=True, cwd=ROOT)
     output = (proc.stdout or "") + (proc.stderr or "")
@@ -244,8 +254,32 @@ def run_flow():
         print(output[-3000:])
 
 
+def run_features():
+    print("\n[5/6] 조작·연출 점검 (tests/page_features.py)")
+    path = os.path.join(ROOT, "tests", "page_features.py")
+    proc = subprocess.run([sys.executable, path], capture_output=True, text=True, cwd=ROOT)
+    output = (proc.stdout or "") + (proc.stderr or "")
+    lines = [line for line in output.strip().splitlines() if line.strip()]
+    shown = [line for line in lines if line.strip().startswith(("✗", "✅", "❌"))]
+    for line in shown[-6:]:
+        print("  " + line.strip())
+    if proc.returncode == 0:
+        global PASS
+        count = 0
+        for line in lines:
+            m = re.match(r"^[✅❌] (\d+)/(\d+) 통과", line.strip())
+            if m:
+                count = int(m.group(1))
+        PASS += count or 1
+        print(f"  → {count}개 조작·연출 점검 통과")
+    else:
+        FAIL.append("조작·연출 점검 실패")
+        print("  ✗ tests/page_features.py 실패")
+        print(output[-3000:])
+
+
 def run_audio():
-    print("\n[5/5] 사운드 파일 검사 (sounds/*.mp3)")
+    print("\n[6/6] 사운드 파일 검사 (sounds/*.mp3)")
     sdir = os.path.join(ROOT, "sounds")
 
     def exists_all():
@@ -322,7 +356,7 @@ def run_audio():
 
 
 def run_api():
-    print("\n[3/5] 피클 대전 backend API 테스트 (app.py)")
+    print("\n[3/6] 피클 대전 backend API 테스트 (app.py)")
     path = os.path.join(ROOT, "tests", "test_app.py")
     proc = subprocess.run([sys.executable, path], capture_output=True, text=True, cwd=ROOT)
     output = (proc.stdout or "") + (proc.stderr or "")
@@ -351,6 +385,7 @@ def main():
         run_page()
         run_api()
         run_flow()
+        run_features()
         run_audio()
     total = PASS + len(FAIL)
     print(f"\n{'✅' if not FAIL else '❌'} {PASS}/{total} 통과")

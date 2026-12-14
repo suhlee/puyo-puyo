@@ -373,6 +373,49 @@ body.vs .rail-left { display: flex; }
 
 #nextCanvas { width: 100%; height: auto; display: block; }
 
+.rail-label.mini {
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  text-transform: none;
+  margin-top: 2px;
+}
+
+#nextCanvas2 { width: 100%; height: auto; display: block; opacity: 0.9; }
+
+/* 방해뿌요 예고 아이콘 — 바위(30) · 큰 뿌요(6) · 작은 뿌요(1) */
+.oj-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin: 0 2px;
+}
+.oj {
+  display: inline-block;
+  border-radius: 50%;
+  box-shadow: inset -1px -1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.oj-small { width: 6px; height: 6px; background: radial-gradient(circle at 34% 30%, #eef3fb, #93a2b8 70%); }
+.oj-big { width: 9px; height: 9px; background: radial-gradient(circle at 34% 30%, #dfe7f2, #6d7c92 70%); }
+.oj-rock {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(160deg, #a9b6c8, #536173 70%, #2f3a49);
+  transform: rotate(-6deg);
+}
+.oj-more {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  margin-left: 1px;
+}
+.ojama-warn { gap: 2px; }
+.ojama-warn b { font-size: 13px; margin-left: 2px; }
+.gauge b { font-size: 11px; margin-left: 2px; }
+.gauge .oj { transform: scale(0.92); }
+.gauge .oj-rock { transform: rotate(-6deg) scale(0.92); }
+
 .mini-stats {
   display: flex;
   flex-direction: column;
@@ -502,6 +545,13 @@ body.vs .rail-left { display: flex; }
   20% { opacity: 1; transform: translate(-50%, -8px) scale(1.1); }
   100% { opacity: 0; transform: translate(-50%, -52px) scale(1); }
 }
+
+.floater.quick {
+  font-size: 16px;
+  color: #7bdff2;
+  text-shadow: 0 2px 0 rgba(0, 40, 70, 0.7), 0 0 12px rgba(123, 223, 242, 0.9);
+}
+.floater.big { font-size: 30px; color: #fff; }
 
 /* ------------------------------------------------------------- controls */
 .controls {

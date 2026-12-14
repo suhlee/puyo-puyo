@@ -17,6 +17,7 @@
     "test": "python3 tests/run.py",
     "test:api": "python3 tests/test_app.py",
     "test:flow": "python3 tests/battle_flow.py",
+    "test:features": "python3 tests/page_features.py",
     "test:e2e": "python3 tools/e2e.py",
     "serve": "python3 app.py"
   },

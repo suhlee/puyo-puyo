@@ -24,11 +24,13 @@
   /* ------------------------------------------------------------------ DOM */
   var boardCanvas = $('board');
   var nextCanvas = $('nextCanvas');
+  var nextCanvas2 = $('nextCanvas2');
   var aiCanvas = $('aiCanvas');
   var overlay = $('overlay');
   var boardWrap = $('boardWrap');
   var bg = boardCanvas.getContext('2d');
   var ng = nextCanvas.getContext('2d');
+  var ng2 = nextCanvas2.getContext('2d');
   var ag = aiCanvas.getContext('2d');
 
   /* ---------------------------------------------------------------- state */
@@ -60,7 +62,7 @@
     softHeld: false,
     anim: null,
     turn: null,
-    fx: { falls: [], pops: [], particles: [], flashes: [] },
+    fx: { falls: [], pops: [], particles: [], flashes: [], squash: [] },
     best: 0,
     dpr: 1,
     pad: 10,
@@ -228,13 +230,12 @@
 
     var railW = Math.max(30, nextCanvas.parentElement.clientWidth - 10);
     var d1 = clamp(Math.floor(railW), 12, Math.floor(S.cell * 0.96));
-    var d2 = Math.round(d1 * 0.66);
+    var d2 = clamp(Math.round(d1 * 0.7), 9, 40);
     S.nextD1 = d1;
     S.nextD2 = d2;
     if (d1 !== S.nextCell) { S.nextCell = d1; SPRITES = {}; FACES = {}; }
-    var nw = Math.round(d1);
-    var nh = Math.round(d1 * 2 + d1 * 0.34 + d2 * 2 + d1 * 0.1);
-    ng = sizeCanvas(nextCanvas, nw, nh);
+    ng = sizeCanvas(nextCanvas, Math.round(d1), Math.round(d1 * 2));
+    ng2 = sizeCanvas(nextCanvas2, Math.round(d2), Math.round(d2 * 2));
 
     if (S.mode === 'vs' || S.mode === 'remote') {
       var aiW = Math.max(34, aiCanvas.parentElement.clientWidth - 10);
@@ -1143,14 +1144,32 @@
         var v = board[r][c];
         if (v === null) continue;
         var pos = boardXY(r + fallOffset(r, c), c);
+        var sq = squashScale(r, c);
         drawPuyo(bg, pos.x, pos.y, size, v, {
           look: eyeLook(board, r, c, v),
           blink: blinkFor(r, c),
           scale: idleScale(r, c),
+          scaleX: sq.sx,
+          scaleY: sq.sy,
           mood: 'happy'
         });
       }
     }
+  }
+
+  // 착지 직후 살짝 눌렸다 펴지는 젤리 탄성(약 0.23초)
+  function squashScale(r, c) {
+    var sx = 1, sy = 1, t = now();
+    for (var i = 0; i < S.fx.squash.length; i++) {
+      var f = S.fx.squash[i];
+      if (f.r !== r || f.c !== c) continue;
+      var p = (t - f.t0) / 230;
+      if (p < 0 || p >= 1) continue;
+      var k = Math.sin(p * Math.PI) * (1 - p * 0.35);
+      sy = Math.min(sy, 1 - 0.20 * k);
+      sx = Math.max(sx, 1 + 0.16 * k);
+    }
+    return { sx: sx, sy: sy };
   }
 
   function drawGhost() {
@@ -1251,6 +1270,10 @@
         return tnow - f.t0 - f.delay < f.dur + 60;
       });
     }
+    if (S.fx.squash.length) {
+      var tn2 = now();
+      S.fx.squash = S.fx.squash.filter(function (f) { return tn2 - f.t0 < 260; });
+    }
     var w = COLS * S.cell + S.pad * 2, h = ROWS * S.cell + S.pad * 2;
     bg.clearRect(0, 0, w, h);
     drawFrame(w, h);
@@ -1270,35 +1293,66 @@
     else if (S.mode === 'remote') renderOpp();
   }
 
-  // 천장이 가까우면 위험 표시
+  // 천장이 가까우면 위험 표시 — 3줄 안으로 들어오고 나서는 X 표시까지
   function drawDanger() {
+    if (!S.board) return;
     var h = C.boardHeight(S.board);
-    if (h < 8) return;
+    if (h < 8) {
+      if (S.dangerNoted) S.dangerNoted = false;
+      return;
+    }
     var a = 0.06 + 0.1 * (Math.sin(now() / 220) * 0.5 + 0.5);
     var grad = bg.createLinearGradient(0, S.pad, 0, S.pad + S.cell * 5);
     grad.addColorStop(0, 'rgba(255,60,90,' + (a * 1.6).toFixed(3) + ')');
     grad.addColorStop(1, 'rgba(255,60,90,0)');
     bg.fillStyle = grad;
     bg.fillRect(S.pad, S.pad, COLS * S.cell, S.cell * 5);
+
+    if (h >= 9 && !S.dangerNoted) {
+      S.dangerNoted = true;
+      callout('위험!', 2);
+      Sound.play('ojama');
+      shake(2);
+    }
+    if (h >= 10) {
+      // 원작의 X 표시 — 테두리와 머리 위 X 가 맥동한다
+      var pulse = 0.42 + 0.38 * (Math.sin(now() / 180) * 0.5 + 0.5);
+      bg.save();
+      bg.strokeStyle = 'rgba(255,60,90,' + pulse.toFixed(3) + ')';
+      bg.lineWidth = Math.max(2, S.cell * 0.12);
+      roundRect(bg, S.pad + 2, S.pad + 2, COLS * S.cell - 4, ROWS * S.cell - 4 - S.cell, Math.max(6, S.trayR * 0.7));
+      bg.stroke();
+      var cx = S.pad + COLS * S.cell / 2;
+      var cy = S.pad + S.cell * 1.5;
+      var s = S.cell * 1.15;
+      bg.strokeStyle = 'rgba(255,80,110,' + (pulse * 0.85).toFixed(3) + ')';
+      bg.lineWidth = Math.max(2.5, S.cell * 0.16);
+      bg.lineCap = 'round';
+      bg.beginPath();
+      bg.moveTo(cx - s, cy - s * 0.62);
+      bg.lineTo(cx + s, cy + s * 0.62);
+      bg.moveTo(cx + s, cy - s * 0.62);
+      bg.lineTo(cx - s, cy + s * 0.62);
+      bg.stroke();
+      bg.restore();
+    }
   }
 
   function renderNext() {
     var d1 = S.nextD1 || S.nextCell || 20;
     var d2 = S.nextD2 || Math.round(d1 * 0.66);
-    var w = Math.round(d1), h = Math.round(d1 * 2 + d1 * 0.34 + d2 * 2 + d1 * 0.1);
-    ng.clearRect(0, 0, w, h);
-    var queue = S.queue || [];
-    var cx = w / 2;
-    if (queue[0]) {
-      var p0 = queue[0];
-      drawPuyo(ng, cx, d1 * 0.5, d1, p0[0], { look: null, blink: 1, mood: 'happy' });
-      drawPuyo(ng, cx, d1 * 1.5, d1, p0[1], { look: null, blink: 1, mood: 'happy' });
+    var q = S.queue || [];
+    ng.clearRect(0, 0, Math.round(d1), Math.round(d1 * 2));
+    if (q[0]) {
+      drawPuyo(ng, d1 / 2, d1 * 0.5, d1, q[0][0], { look: null, blink: 1, mood: 'happy' });
+      drawPuyo(ng, d1 / 2, d1 * 1.5, d1, q[0][1], { look: null, blink: 1, mood: 'happy' });
     }
-    if (queue[1]) {
-      var p1 = queue[1];
-      var top = d1 * 2.34 + d2 * 0.5;
-      drawPuyo(ng, cx, top, d2, p1[0], { look: null, blink: 1, mood: 'happy' });
-      drawPuyo(ng, cx, top + d2, d2, p1[1], { look: null, blink: 1, mood: 'happy' });
+    if (ng2) {
+      ng2.clearRect(0, 0, Math.round(d2), Math.round(d2 * 2));
+      if (q[1]) {
+        drawPuyo(ng2, d2 / 2, d2 * 0.5, d2, q[1][0], { look: null, blink: 1, mood: 'happy' });
+        drawPuyo(ng2, d2 / 2, d2 * 1.5, d2, q[1][1], { look: null, blink: 1, mood: 'happy' });
+      }
     }
   }
 
@@ -1420,6 +1474,26 @@
   }
 
   /* ------------------------------------------------------------------ HUD */
+  // 방해뿌요 예고를 원작처럼 크기별로 — 바위(30) · 큰 뿌요(6) · 작은 뿌요(1)
+  function ojamaIconsHTML(n, maxIcons) {
+    n = Math.max(0, Math.round(Number(n) || 0));
+    if (!n) return '';
+    maxIcons = maxIcons || 9;
+    var rocks = Math.floor(n / 30), rest = n % 30;
+    var bigs = Math.floor(rest / 6), smalls = rest % 6;
+    var out = '';
+    var shown = 0;
+    function add(cls, count) {
+      for (var i = 0; i < count && shown < maxIcons; i++) { out += '<i class="oj ' + cls + '"></i>'; shown++; }
+    }
+    add('oj-rock', Math.min(rocks, 3));
+    if (rocks > 3) out += '<em class="oj-more">×' + rocks + '</em>';
+    add('oj-big', Math.min(bigs, 5));
+    if (bigs > 5) out += '<em class="oj-more">×' + bigs + '</em>';
+    add('oj-small', smalls);
+    return out;
+  }
+
   function addScore(n) {
     if (!n) return;
     S.score += n;
@@ -1442,13 +1516,14 @@
     var warn = $('ojamaWarn');
     if (S.pending > 0) {
       warn.hidden = false;
+      $('ojamaIcons').innerHTML = ojamaIconsHTML(S.pending);
       $('ojamaCount').textContent = S.pending;
     } else {
       warn.hidden = true;
     }
     if (S.ai) {
       var g = $('aiGauge');
-      $('aiOjama').textContent = '😈 ' + S.ai.pending;
+      $('aiOjama').innerHTML = '😈' + ojamaIconsHTML(S.ai.pending, 4) + '<b>' + S.ai.pending + '</b>';
       if (S.ai.pending > 0) g.classList.add('hot'); else g.classList.remove('hot');
     } else if (S.mode === 'remote') {
       // 상대의 방해뿌요 예고 — 내가 보낸 것이 상대에게 아직 떨어지지 않은 수
@@ -1456,7 +1531,7 @@
       var info = b ? b.oppInfo() : null;
       var n = info ? info.incoming : 0;
       var gauge = $('aiGauge');
-      $('aiOjama').textContent = '😈 ' + n;
+      $('aiOjama').innerHTML = '😈' + ojamaIconsHTML(n, 4) + '<b>' + n + '</b>';
       if (n > 0) gauge.classList.add('hot'); else gauge.classList.remove('hot');
     }
   }
@@ -1478,7 +1553,7 @@
     S.pending = 0;
     S.anim = null;
     S.turn = null;
-    S.fx = { falls: [], pops: [], particles: [], flashes: [] };
+    S.fx = { falls: [], pops: [], particles: [], flashes: [], squash: [] };
     S.rng = C.makeRng(opts.seed ? (Number(opts.seed) >>> 0) : ((Date.now() ^ 0x9e3779b9) >>> 0));
     S.queue = [];
     C.fillQueue(S.queue, S.rng, S.colorCount, 3);
@@ -1553,11 +1628,31 @@
 
   function rotate(dir) {
     if (!S.pair || S.phase !== 'playing' || S.anim) return;
+    var t = performance.now();
+    var fast = t - (S.lastRotAt || 0) < 220;
+    S.lastRotAt = t;
     var np = C.tryRotate(S.board, S.pair, dir);
     if (np) {
       S.pair = np;
       S.lockAccum = 0;
       Sound.play('rotate');
+      return;
+    }
+    // 둘째 빠른 누름인데 회전이 막혔다 → 퀵턴(180°). 반대편도 막혔으면 두 색 교환.
+    if (fast) {
+      var qp = C.quickTurn(S.board, S.pair);
+      if (qp) {
+        S.pair = qp;
+        S.lockAccum = 0;
+        S.lastRotAt = 0;
+        Sound.play('rotate');
+        floatText('퀵턴!', COLS * S.cell * 0.5, S.cell * 1.2, 'quick');
+        return;
+      }
+    }
+    if (!S.qpHintShown) {
+      S.qpHintShown = true;
+      floatText('퀵턴!', COLS * S.cell * 0.5, S.cell * 1.2, 'quick');
     }
   }
 
@@ -1610,6 +1705,25 @@
     S.level = clamp(1 + Math.floor(S.placed / 22), 1, 15);
     updateHUD();
     Sound.play('drop');
+    // 착지 물컹 — 젤리가 눌렸다 펴지는 탄성 + 먼지 풀썩
+    var cells = C.pairCells(locked);
+    for (var i = 0; i < cells.length; i++) {
+      var cell = cells[i];
+      if (!C.inBounds(cell.r, cell.c)) continue;
+      S.fx.squash.push({ r: cell.r, c: cell.c, t0: now() + i * 18 });
+      var pos = boardXY(cell.r, cell.c);
+      for (var k = 0; k < 3; k++) {
+        S.fx.particles.push({
+          x: pos.x + (Math.random() - 0.5) * S.cell * 0.6,
+          y: pos.y + S.cell * 0.34,
+          vx: (Math.random() - 0.5) * 90,
+          vy: -30 - Math.random() * 50,
+          r: S.cell * 0.045,
+          color: 'rgba(255,255,255,.7)',
+          t0: now(), life: 220
+        });
+      }
+    }
     resolve();
   }
 
@@ -1651,6 +1765,19 @@
       var bangs = Math.min(step.chain - 1, 3);
       callout(step.chain + '연쇄' + new Array(bangs + 1).join('!'), step.chain);
       shake(step.chain);
+      // 연쇄가 길수록 화면 가득 반짝이 — 단계별로 고조
+      var sparks = Math.min(6 + step.chain * 4, 26);
+      for (var s = 0; s < sparks; s++) {
+        S.fx.particles.push({
+          x: Math.random() * COLS * S.cell,
+          y: S.pad + Math.random() * (ROWS - 2) * S.cell,
+          vx: (Math.random() - 0.5) * 200,
+          vy: -80 - Math.random() * 160,
+          r: S.cell * (0.03 + Math.random() * 0.05),
+          color: ['#fff6c4', '#ffd166', '#ff8fb8', '#9be7ff'][s % 4],
+          t0: now(), life: 520 + Math.random() * 320
+        });
+      }
     } else {
       var pos = boardXY(step.pops[0].r, step.pops[0].c);
       floatText('+' + step.score, pos.x, pos.y);
@@ -1694,9 +1821,10 @@
 
     if (allClear && cleared > 0) {
       addScore(600);
-      callout('올클리어!', 4);
+      callout('전멸 보너스!', 4);
       Sound.play('chain4');
-      for (var i = 0; i < 40; i++) {
+      shake(3);
+      for (var i = 0; i < 60; i++) {
         S.fx.particles.push({
           x: Math.random() * COLS * S.cell,
           y: Math.random() * ROWS * S.cell,
@@ -1707,6 +1835,9 @@
           t0: now(), life: 900
         });
       }
+      window.setTimeout(function () {
+        if (S.phase === 'playing' || S.phase === 'ready') floatText('전멸!', COLS * S.cell * 0.5, S.cell * 2.2, 'big');
+      }, 220);
     }
 
     var units = C.garbageFor(cleared, chain, allClear && cleared > 0);
@@ -2001,7 +2132,18 @@
   });
 
   // 화면 스와이프 / 탭
+  //  한 번 밀면 **정확히 한 칸**. 손가락이 움직인 방향을 먼저 정해(축 고정) 그 방향만 따르고,
+  //  칸을 옮길 때마다 그 자리를 새 기준점으로 삼아 먼 거리를 한 번에 밀어도 두 칸이 되지 않는다.
+  var SWIPE_MIN = 30;        // 최소 이동 거리(px) — 칸 크기가 작아도 이보다 가깝게는 안 움직인다
+  var SWIPE_MAX = 44;
+  var SWIPE_COOLDOWN = 90;   // 연속 이동 최소 간격(ms)
+  var SWIPE_RATIO = 1.5;     // 세로로 인정하려면 가로보다 이만큼 커야(약 34도)
   var touch = null;
+
+  function swipeStep() {
+    return clamp(S.cell * 0.9, SWIPE_MIN, SWIPE_MAX);
+  }
+
   boardCanvas.addEventListener('pointerdown', function (e) {
     Sound.unlock();
     if (S.phase !== 'playing') return;
@@ -2009,36 +2151,57 @@
       x: e.clientX, y: e.clientY,
       sx: e.clientX, sy: e.clientY,
       t: performance.now(),
-      used: false
+      used: false,
+      axis: null,
+      lastAt: 0
     };
   });
+
   boardCanvas.addEventListener('pointermove', function (e) {
     if (!touch || S.phase !== 'playing') return;
-    var step = S.cell * 0.72;
+    var step = swipeStep();
+    var t = performance.now();
     var dx = e.clientX - touch.x;
-    if (Math.abs(dx) >= step) {
-      var n = Math.trunc(dx / step);
-      for (var i = 0; i < Math.abs(n); i++) moveBy(n > 0 ? 1 : -1);
-      touch.x += n * step;
-      touch.used = true;
-    }
     var dy = e.clientY - touch.y;
-    if (dy >= step) {
+
+    // 아직 방향을 안 정했으면 이번 동작의 방향을 하나로 고정한다
+    if (!touch.axis) {
+      if (Math.abs(dx) >= step && Math.abs(dx) > Math.abs(dy) * 1.15) touch.axis = 'x';
+      else if (Math.abs(dy) >= step && Math.abs(dy) > Math.abs(dx) * SWIPE_RATIO) touch.axis = 'y';
+      else return;
+    }
+
+    if (touch.axis === 'x') {
+      dx = e.clientX - touch.x;
+      if (Math.abs(dx) < step) return;
+      if (t - touch.lastAt < SWIPE_COOLDOWN) return;
+      moveBy(dx > 0 ? 1 : -1);          // 한 번에 한 칸만
+      touch.x = e.clientX;              // 기준점을 지금 손가락 자리로
+      touch.lastAt = t;
+      touch.used = true;
+    } else {
+      dy = e.clientY - touch.y;
+      if (dy < step) return;
+      if (t - touch.lastAt < 55) return;
       softDrop();
-      touch.y += step;
+      touch.y = e.clientY;
+      touch.lastAt = t;
       touch.used = true;
     }
   });
+
   function endTouch(e) {
     if (!touch) return;
     var dtms = performance.now() - touch.t;
     var dx = e.clientX - touch.sx;
     var dy = e.clientY - touch.sy;
-    var cell = S.cell;
-    if (!touch.used && Math.abs(dx) < cell * 0.4 && Math.abs(dy) < cell * 0.45 && dtms < 280) {
-      rotate(1);
-    } else if (dy > cell * 1.8 && dtms < 300) {
-      hardDrop();
+    var step = swipeStep();
+    var adx = Math.abs(dx), ady = Math.abs(dy);
+    var small = Math.min(12, step * 0.4);
+    if (adx < small && ady < small && dtms < 280) {
+      rotate(1);                                      // 살짝 톡 — 회전
+    } else if (touch.axis !== 'x' && dy > step * 2.2 && ady > adx * 1.8 && dtms < 360) {
+      hardDrop();                                     // 아래로 쓱 — 한번에 내리기
     }
     touch = null;
   }

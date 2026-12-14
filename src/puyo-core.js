@@ -239,6 +239,16 @@
     return null;
   }
 
+  // 퀵턴(180°) — 자식을 반대편으로 돌린다. 양옆이 막혀 불가능하면 두 색을 맞바꾼다.
+  function quickTurn(b, p) {
+    var flipped = makePair(p.x, p.y, p.rot + 2, p.a, p.b);
+    if (canPlace(b, flipped)) return flipped;
+    var swapped = makePair(p.x, p.y, p.rot, p.b, p.a);
+    if (canPlace(b, swapped)) return swapped;
+    var up = makePair(p.x, p.y - 1, p.rot, p.b, p.a);
+    return canPlace(b, up) ? up : null;
+  }
+
   // 스폰 지점(숨은 줄)에서 떨어뜨렸을 때의 최종 위치
   function hardDrop(b, p) {
     var cur = makePair(p.x, p.y, p.rot, p.a, p.b);
@@ -455,6 +465,7 @@
     canPlace: canPlace,
     tryMove: tryMove,
     tryRotate: tryRotate,
+    quickTurn: quickTurn,
     hardDrop: hardDrop,
     lockPair: lockPair,
     isGameOver: isGameOver,

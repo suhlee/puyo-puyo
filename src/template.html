@@ -43,7 +43,7 @@ __STYLE__
 
     <div class="board-wrap" id="boardWrap">
       <canvas id="board"></canvas>
-      <div class="ojama-warn" id="ojamaWarn" hidden>😈 <b id="ojamaCount">0</b></div>
+      <div class="ojama-warn" id="ojamaWarn" hidden>😈<span class="oj-icons" id="ojamaIcons"></span><b id="ojamaCount">0</b></div>
       <div class="countdown" id="countdown" hidden>
         <b class="cd-num" id="cdNum">3</b>
         <span class="cd-tip" id="cdTip">동시에 시작!</span>
@@ -56,6 +56,8 @@ __STYLE__
       <div class="next-panel">
         <div class="rail-label">NEXT</div>
         <canvas id="nextCanvas"></canvas>
+        <div class="rail-label mini">그 다음</div>
+        <canvas id="nextCanvas2"></canvas>
       </div>
       <div class="mini-stats">
         <div><span>LV</span><b id="level">1</b></div>
