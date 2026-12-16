@@ -19,6 +19,7 @@
   var SYNC_MS = 1000;        // 대전 중 보드 동기화 (0.8~1.2초)
   var SYNC_GAP = 220;        // 연속 요청 최소 간격
   var NAME_KEY = 'puyo.name';
+  var ROOM_KEY = 'puyo.room';     // 대전 중이던 방 — 새로고침·앱 전환으로 페이지가 다시 열려도 이어서 하려고
   // 로비의 낙하 속도 칩 — [서버 값, 이름, 설명, 칩 id 꼬리]
   var SPEED_META = [
     ['slow', '느림', '아이와 천천히', 'Slow'],
@@ -57,7 +58,8 @@
     lastOppChain: 0,
     lastOppScore: 0,
     note: '',
-    muted: false
+    muted: false,
+    resume: false          // 새로고침 뒤 이 방으로 되돌아오는 중 — 서버에 있던 내 판을 한 번 되살린다
   };
 
   var el = {};
@@ -115,6 +117,16 @@
   }
   function keepName(v) {
     try { localStorage.setItem(NAME_KEY, v); } catch (e) {}
+  }
+
+  function savedRoom() {
+    try { return localStorage.getItem(ROOM_KEY) || ''; } catch (e) { return ''; }
+  }
+  function keepRoom(code) {
+    try { localStorage.setItem(ROOM_KEY, code || ''); } catch (e) {}
+  }
+  function clearRoom() {
+    try { localStorage.removeItem(ROOM_KEY); } catch (e) {}
   }
 
   /* ── 카운트다운 ─────────────────────────────────────────────────── */
@@ -201,6 +213,7 @@
     S.boardOpen = false;
     S.playing = false;
     S.overSent = false;
+    S.resume = false;
     S.outbox = [];
     S.pendingConsume = 0;
     S.inflightConsume = 0;
@@ -248,6 +261,7 @@
 
     if (S.room && S.room !== p.room) resetRound();
     S.room = p.room;
+    keepRoom(p.room);
     S.colors = (p.colors === 5 || p.colors === 4) ? Number(p.colors) : S.colors;
     if (p.speed && G.speedLabel(p.speed)) S.speed = p.speed;
     if (p.ojama !== undefined && p.ojama !== null) S.ojama = Number(p.ojama) ? 1 : 0;
@@ -298,6 +312,11 @@
     if (p.phase === 'playing') {
       S.phase = 'playing';
       ensureBoard();
+      // 새로고침으로 다시 들어왔다 — 서버에 신고해 둔 내 판·점수로 되살린다(빈 판부터 다시 하지 않게)
+      if (S.resume && p.me && p.me.board && G.restoreBoard) {
+        G.restoreBoard(p.me.board, p.me.score, p.me.chain);
+      }
+      S.resume = false;
       if (!S.startAt) S.startAt = Date.now();
       if (S.startAt <= Date.now() + 60) startPlay();
       else openCountdown();
@@ -306,11 +325,25 @@
 
     if (p.phase === 'over') {
       S.phase = 'over';
+      S.resume = false;
       if (S.boardOpen) G.stopBattle();
       S.playing = false;
       closeCountdown();
       showResult();
+      return;
     }
+
+    // 아직 시작 전(로비) — 방에 들어와 있으면 대기 화면을 보여 준다
+    if (S.screen !== 'wait') {
+      S.phase = 'lobby';
+      if (S.screen !== 'lobby') openLobby(S.note);
+      else updateWaitless();
+    }
+  }
+
+  function updateWaitless() {
+    var rules = document.getElementById('btRules');
+    if (rules) rules.textContent = '이 방 규칙 · ' + ruleText();
   }
 
   function resetRoundForRematch() {
@@ -760,6 +793,7 @@
       S.me = null;
       S.opp = null;
       S.result = null;
+      clearRoom();
       resetRules();   // 다음에 방을 만들 때는 내 설정으로 돌아간다
       S.phase = 'lobby';
       S.screen = 'none';
@@ -778,6 +812,7 @@
       }
     }).catch(function (err) {
       S.room = null;
+      clearRoom();
       resetRound();
       G.stopBattle();
       if (thenMenu) { S.active = false; G.showMenu(); }
@@ -806,6 +841,7 @@
       else if (cmd === 'leave') doLeave(false);
       else if (cmd === 'rematch') doRematch();
       else if (cmd === 'back') {
+        if (S.room) { doLeave(true); return; }   // 방에 들어와 있었다면 서버에서도 나간다(자리만 남기지 않게)
         S.active = false;
         clearTimeout(S.timer);
         S.timer = null;
@@ -825,9 +861,27 @@
   }
 
   /* ── 시작 ───────────────────────────────────────────────────────── */
+  // 새로고침·앱 전환으로 페이지가 다시 열렸을 때, 내가 아직 들어가 있는 방이 있으면 그 방으로 돌아간다.
+  function tryResume() {
+    var code = savedRoom();
+    if (!code) return;
+    api('room/state').then(function (p) {
+      if (!p || !p.room) { clearRoom(); return; }
+      if (p.room !== code) keepRoom(p.room);
+      S.active = true;
+      S.screen = 'none';
+      S.phase = 'off';
+      S.resume = true;
+      apply(p);
+    }).catch(function () {
+      clearRoom();
+    });
+  }
+
   function init() {
     grab();
     bind();
+    tryResume();
   }
 
   if (document.readyState === 'loading') {

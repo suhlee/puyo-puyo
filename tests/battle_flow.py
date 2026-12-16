@@ -488,6 +488,57 @@ def main() -> None:
               "5색" in f.text("btRules") and "빠름" in f.text("btRules"), f.text("btRules"))
         check("F: 규칙 방에서 오류 없음", f.errors() == [] and g.errors() == [], f.errors()[:2] + g.errors()[:2])
 
+        print("[13] 새로고침해도 대전을 이어 간다")
+        # F/G 방을 다시 시작해 한 판 진행 중 상태로 만든다
+        f.bcmd("ready")
+        f.pump(300)
+        g.bcmd("ready")
+        g.pump(400)
+        f.pump(4200)
+        g.pump(1400)
+        if f.game()["phase"] != "playing":
+            print("    (준비 단계에서 복귀 확인으로 대체)")
+        room_now = g.state()["room"]
+        # G 에 판을 몇 줄 쌓아 둔다
+        if g.game()["phase"] == "playing":
+            g.key(" ")
+            g.pump(500)
+            g.key("ArrowLeft")
+            g.key(" ")
+            g.pump(500)
+        g.pump(1300)          # 서버에 내 판을 올린다
+        server = json.loads(g.http("GET", "api/room/state", ""))
+        mine = server["me"]
+        server_cells = sum(1 for row in mine["board"] for ch in row if ch != ".") if mine["board"] else 0
+        print("    서버에 신고된 내 판:", server_cells, "칸 · 점수", mine["score"], "/ 단계", server["phase"])
+
+        # 같은 기기에서 페이지를 다시 연다 — 저장된 방 코드가 있다
+        pre = "localStorage.setItem('puyo.room', %s);" % json.dumps(room_now)
+        g2 = Device("player-g", backend, env_js, blocks, pre=pre)
+        g2.pump(500)
+        check("G: 새로고침 뒤 같은 방으로 복귀", g2.state()["room"] == room_now, (g2.state()["room"], room_now))
+        check("G: 방 코드가 기기에 남아 있음", g2.eval("localStorage.getItem('puyo.room')") == room_now)
+        if server["phase"] == "playing":
+            check("G: 대전 판으로 돌아옴", g2.game()["phase"] == "playing", g2.game()["phase"])
+            check("G: 서버에 있던 내 판이 되살아남", g2.game()["cells"] == server_cells, (g2.game()["cells"], server_cells))
+            check("G: 점수도 되살아남", g2.game()["score"] == mine["score"], (g2.game()["score"], mine["score"]))
+            check("G: 5색·빠름 규칙 유지", g2.state()["colors"] == 5 and g2.state()["speed"] == "fast")
+            check("G: 복귀 뒤 오류 없음", g2.errors() == [], g2.errors()[:2])
+            f.pump(1600)
+            check("F: 상대가 그대로 접속 중", f.state()["opp"] and not f.state()["opp"]["left"], f.state().get("opp"))
+        else:
+            check("G: 대기 화면으로 돌아옴", g2.state()["phase"] in ("waiting", "lobby"), g2.state()["phase"])
+            check("G: 대기 화면이 다시 그려짐", "id=\"btRoom\"" in g2.overlay(), g2.overlay()[:80])
+        # 나가면 저장된 방 코드도 지워진다
+        if "data-bcmd=\"leave\"" in g2.overlay():
+            g2.dcmd("leave")
+        else:
+            g2.click("btn-pause")
+            g2.pump(200)
+            g2.dcmd("forfeit")
+        g2.pump(900)
+        check("G: 나가면 기기의 방 코드도 지움", g2.eval("localStorage.getItem('puyo.room')") in (None, "", "null"))
+
         print("\n페이지 오류 점검")
         for tag, dev in (("A", a), ("B", b)):
             errs = dev.errors()

@@ -133,8 +133,29 @@
 
   /* ---------------------------------------------------------------- chains */
 
+  // 터진 뿌요에 상하좌우로 맞닿은 방해뿌요 — 원작처럼 같이 사라진다.
+  function ojamaAround(b, pops) {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < pops.length; i++) {
+      var r = pops[i].r, c = pops[i].c;
+      var nb = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]];
+      for (var k = 0; k < nb.length; k++) {
+        var nr = nb[k][0], nc = nb[k][1];
+        if (!inBounds(nr, nc) || b[nr][nc] !== OJAMA) continue;
+        var key = nr * COLS + nc;
+        if (seen[key]) continue;
+        seen[key] = true;
+        out.push({ r: nr, c: nc });
+      }
+    }
+    return out;
+  }
+
   /**
    * 연쇄 처리: 4개 이상 붙은 색을 터뜨리고 → 중력 → 반복.
+   * 터진 색에 맞닿은 방해뿌요도 함께 사라진다(원작 규칙). 이 방해뿌요는
+   * 점수·공격 개수에는 세지 않고, 사라지면서 위 뿌요가 내려와 연쇄를 이어 갈 수 있다.
    * board 를 직접 변경한다. 반환값의 steps 로 애니메이션을 그린다.
    */
   function resolveChain(b) {
@@ -161,6 +182,9 @@
           b[rc[0]][rc[1]] = null;
         }
       }
+      var gone = ojamaAround(b, cells);
+      for (var oi = 0; oi < gone.length; oi++) b[gone[oi].r][gone[oi].c] = null;
+
       var n = cells.length;
       var bigBonus = 0;
       for (var k = 0; k < pops.length; k++) bigBonus += Math.max(0, pops[k].cells.length - 4);
@@ -173,6 +197,7 @@
         chain: chain,
         multiplier: mult,
         pops: cells,
+        ojama: gone,
         cleared: n,
         score: stepScore,
         moves: moves

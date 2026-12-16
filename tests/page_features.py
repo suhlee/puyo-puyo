@@ -254,7 +254,28 @@ def main() -> None:
         check("ON: 연쇄하면 AI 에게 방해뿌요가 감", sent > 0, sent)
         d.eval("window.PuyoGame.showMenu()")
 
-        print("[11] 다시 열어도 설정이 남아 있다")
+        print("[11] 저절로 내려가는 칸은 점수가 아니다(점수는 터뜨린 데서)")
+        d.eval("window.PuyoGame.showMenu()")
+        d.pump(40)
+        check("혼자 하기 다시 시작", d.dcmd("start") == "ok")
+        d.pump(300)
+        d.eval("""
+          (function(){ var C = __PUYO_CORE__, S = __PUYO__;
+            S.board = C.createBoard(); S.anim = null; S.turn = null; S.phase = 'playing';
+            S.score = 0; S.pending = 0;
+            S.pair = C.makePair(2, 2, 0, 0, 1); S.pairY = 2; S.dropAccum = 0; S.lockAccum = 0;
+          })()
+        """)
+        d.pump(2400)          # 세 칸쯤 저절로 내려간다
+        auto = d.eval("JSON.stringify({score: __PUYO__.score, y: __PUYO__.pair ? __PUYO__.pair.y : -1})")
+        print("    저절로 내려간 뒤:", auto)
+        auto_score = json.loads(auto)["score"]
+        check("기다려도 점수가 안 오른다", auto_score == 0, auto_score)
+        d.ctx.eval("__key('ArrowDown')")
+        d.pump(120)
+        check("손으로 내리면 1점", d.eval("__PUYO__.score") == 1, d.eval("__PUYO__.score"))
+
+        print("[12] 다시 열어도 설정이 남아 있다")
         pre = ("localStorage.setItem('puyo.colors','5');"
                "localStorage.setItem('puyo.speed','fast');"
                "localStorage.setItem('puyo.difficulty','normal');"

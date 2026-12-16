@@ -1,6 +1,6 @@
 {
   "name": "puyo-puyo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "말랑젤리 뿌요뿌요 — 연쇄 퍼즐 아케이드 (BGM·효과음 포함, 난이도·방해뿌요 옵션, 미니앱/웹)",
   "keywords": [

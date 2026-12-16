@@ -1738,12 +1738,13 @@
     }
   }
 
-  function softDropOne() {
+  function softDropOne(scoreIt) {
     if (!S.pair) return false;
     var np = C.tryMove(S.board, S.pair, 0, 1);
     if (!np) return false;
     S.pair = np;
-    addScore(1);
+    // 저절로 내려가는 칸은 점수가 아니다 — 손으로 내렸을 때만 1점(원작처럼 점수는 터뜨린 데서 나온다)
+    if (scoreIt !== false) addScore(1);
     return true;
   }
 
@@ -1836,6 +1837,14 @@
       var p = step.pops[i];
       if (S.board[p.r][p.c] !== null) S.board[p.r][p.c] = null;
       spawnPopFx(p, i * 16);
+    }
+    // 터진 뿌요에 맞닿은 방해뿌요도 함께 사라진다(원작 규칙)
+    if (step.ojama) {
+      for (var j = 0; j < step.ojama.length; j++) {
+        var o = step.ojama[j];
+        if (S.board[o.r][o.c] !== null) S.board[o.r][o.c] = null;
+        spawnPopFx({ r: o.r, c: o.c, color: OJAMA }, 40 + j * 12);
+      }
     }
     S.anim.phase = 'pop';
     S.anim.t = 0;
@@ -2412,7 +2421,7 @@
     while (S.dropAccum >= interval && guard < 8) {
       S.dropAccum -= interval;
       guard++;
-      if (!softDropOne()) break;
+      if (!softDropOne(false)) break;
     }
   }
 
@@ -2490,6 +2499,20 @@
     spawn();
   }
 
+  // 새로고침으로 대전에 다시 들어왔을 때 — 서버에 신고해 둔 내 판·점수를 그대로 되살린다
+  function restoreBoard(rows, scoreValue, chainValue) {
+    var b = unpackBoard(rows);
+    if (!b) return false;
+    S.board = b;
+    S.score = Math.max(0, Math.round(Number(scoreValue) || 0));
+    S.chainBest = Math.max(0, Math.round(Number(chainValue) || 0));
+    S.anim = null;
+    S.turn = null;
+    S.fx = { falls: [], pops: [], particles: [], flashes: [], squash: [] };
+    updateHUD();
+    return true;
+  }
+
   function stopBattle() {
     if (S.phase === 'playing' || S.phase === 'ready' || S.phase === 'paused') S.phase = 'over';
     S.pair = null;
@@ -2532,6 +2555,7 @@
     unpackBoard: unpackBoard,
     beginBattle: beginBattle,
     beginPlay: beginPlay,
+    restoreBoard: restoreBoard,
     stopBattle: stopBattle,
     setIncoming: function (n) {
       S.pending = Math.max(0, Math.round(Number(n) || 0));

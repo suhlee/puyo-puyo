@@ -1366,8 +1366,29 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
   /* ---------------------------------------------------------------- chains */
 
+  // 터진 뿌요에 상하좌우로 맞닿은 방해뿌요 — 원작처럼 같이 사라진다.
+  function ojamaAround(b, pops) {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < pops.length; i++) {
+      var r = pops[i].r, c = pops[i].c;
+      var nb = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]];
+      for (var k = 0; k < nb.length; k++) {
+        var nr = nb[k][0], nc = nb[k][1];
+        if (!inBounds(nr, nc) || b[nr][nc] !== OJAMA) continue;
+        var key = nr * COLS + nc;
+        if (seen[key]) continue;
+        seen[key] = true;
+        out.push({ r: nr, c: nc });
+      }
+    }
+    return out;
+  }
+
   /**
    * 연쇄 처리: 4개 이상 붙은 색을 터뜨리고 → 중력 → 반복.
+   * 터진 색에 맞닿은 방해뿌요도 함께 사라진다(원작 규칙). 이 방해뿌요는
+   * 점수·공격 개수에는 세지 않고, 사라지면서 위 뿌요가 내려와 연쇄를 이어 갈 수 있다.
    * board 를 직접 변경한다. 반환값의 steps 로 애니메이션을 그린다.
    */
   function resolveChain(b) {
@@ -1394,6 +1415,9 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
           b[rc[0]][rc[1]] = null;
         }
       }
+      var gone = ojamaAround(b, cells);
+      for (var oi = 0; oi < gone.length; oi++) b[gone[oi].r][gone[oi].c] = null;
+
       var n = cells.length;
       var bigBonus = 0;
       for (var k = 0; k < pops.length; k++) bigBonus += Math.max(0, pops[k].cells.length - 4);
@@ -1406,6 +1430,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
         chain: chain,
         multiplier: mult,
         pops: cells,
+        ojama: gone,
         cleared: n,
         score: stepScore,
         moves: moves
@@ -3464,12 +3489,13 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     }
   }
 
-  function softDropOne() {
+  function softDropOne(scoreIt) {
     if (!S.pair) return false;
     var np = C.tryMove(S.board, S.pair, 0, 1);
     if (!np) return false;
     S.pair = np;
-    addScore(1);
+    // 저절로 내려가는 칸은 점수가 아니다 — 손으로 내렸을 때만 1점(원작처럼 점수는 터뜨린 데서 나온다)
+    if (scoreIt !== false) addScore(1);
     return true;
   }
 
@@ -3562,6 +3588,14 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       var p = step.pops[i];
       if (S.board[p.r][p.c] !== null) S.board[p.r][p.c] = null;
       spawnPopFx(p, i * 16);
+    }
+    // 터진 뿌요에 맞닿은 방해뿌요도 함께 사라진다(원작 규칙)
+    if (step.ojama) {
+      for (var j = 0; j < step.ojama.length; j++) {
+        var o = step.ojama[j];
+        if (S.board[o.r][o.c] !== null) S.board[o.r][o.c] = null;
+        spawnPopFx({ r: o.r, c: o.c, color: OJAMA }, 40 + j * 12);
+      }
     }
     S.anim.phase = 'pop';
     S.anim.t = 0;
@@ -4138,7 +4172,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     while (S.dropAccum >= interval && guard < 8) {
       S.dropAccum -= interval;
       guard++;
-      if (!softDropOne()) break;
+      if (!softDropOne(false)) break;
     }
   }
 
@@ -4216,6 +4250,20 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     spawn();
   }
 
+  // 새로고침으로 대전에 다시 들어왔을 때 — 서버에 신고해 둔 내 판·점수를 그대로 되살린다
+  function restoreBoard(rows, scoreValue, chainValue) {
+    var b = unpackBoard(rows);
+    if (!b) return false;
+    S.board = b;
+    S.score = Math.max(0, Math.round(Number(scoreValue) || 0));
+    S.chainBest = Math.max(0, Math.round(Number(chainValue) || 0));
+    S.anim = null;
+    S.turn = null;
+    S.fx = { falls: [], pops: [], particles: [], flashes: [], squash: [] };
+    updateHUD();
+    return true;
+  }
+
   function stopBattle() {
     if (S.phase === 'playing' || S.phase === 'ready' || S.phase === 'paused') S.phase = 'over';
     S.pair = null;
@@ -4258,6 +4306,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     unpackBoard: unpackBoard,
     beginBattle: beginBattle,
     beginPlay: beginPlay,
+    restoreBoard: restoreBoard,
     stopBattle: stopBattle,
     setIncoming: function (n) {
       S.pending = Math.max(0, Math.round(Number(n) || 0));
@@ -4322,6 +4371,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   var SYNC_MS = 1000;        // 대전 중 보드 동기화 (0.8~1.2초)
   var SYNC_GAP = 220;        // 연속 요청 최소 간격
   var NAME_KEY = 'puyo.name';
+  var ROOM_KEY = 'puyo.room';     // 대전 중이던 방 — 새로고침·앱 전환으로 페이지가 다시 열려도 이어서 하려고
   // 로비의 낙하 속도 칩 — [서버 값, 이름, 설명, 칩 id 꼬리]
   var SPEED_META = [
     ['slow', '느림', '아이와 천천히', 'Slow'],
@@ -4360,7 +4410,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     lastOppChain: 0,
     lastOppScore: 0,
     note: '',
-    muted: false
+    muted: false,
+    resume: false          // 새로고침 뒤 이 방으로 되돌아오는 중 — 서버에 있던 내 판을 한 번 되살린다
   };
 
   var el = {};
@@ -4418,6 +4469,16 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   }
   function keepName(v) {
     try { localStorage.setItem(NAME_KEY, v); } catch (e) {}
+  }
+
+  function savedRoom() {
+    try { return localStorage.getItem(ROOM_KEY) || ''; } catch (e) { return ''; }
+  }
+  function keepRoom(code) {
+    try { localStorage.setItem(ROOM_KEY, code || ''); } catch (e) {}
+  }
+  function clearRoom() {
+    try { localStorage.removeItem(ROOM_KEY); } catch (e) {}
   }
 
   /* ── 카운트다운 ─────────────────────────────────────────────────── */
@@ -4504,6 +4565,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     S.boardOpen = false;
     S.playing = false;
     S.overSent = false;
+    S.resume = false;
     S.outbox = [];
     S.pendingConsume = 0;
     S.inflightConsume = 0;
@@ -4551,6 +4613,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
     if (S.room && S.room !== p.room) resetRound();
     S.room = p.room;
+    keepRoom(p.room);
     S.colors = (p.colors === 5 || p.colors === 4) ? Number(p.colors) : S.colors;
     if (p.speed && G.speedLabel(p.speed)) S.speed = p.speed;
     if (p.ojama !== undefined && p.ojama !== null) S.ojama = Number(p.ojama) ? 1 : 0;
@@ -4601,6 +4664,11 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     if (p.phase === 'playing') {
       S.phase = 'playing';
       ensureBoard();
+      // 새로고침으로 다시 들어왔다 — 서버에 신고해 둔 내 판·점수로 되살린다(빈 판부터 다시 하지 않게)
+      if (S.resume && p.me && p.me.board && G.restoreBoard) {
+        G.restoreBoard(p.me.board, p.me.score, p.me.chain);
+      }
+      S.resume = false;
       if (!S.startAt) S.startAt = Date.now();
       if (S.startAt <= Date.now() + 60) startPlay();
       else openCountdown();
@@ -4609,11 +4677,25 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
 
     if (p.phase === 'over') {
       S.phase = 'over';
+      S.resume = false;
       if (S.boardOpen) G.stopBattle();
       S.playing = false;
       closeCountdown();
       showResult();
+      return;
     }
+
+    // 아직 시작 전(로비) — 방에 들어와 있으면 대기 화면을 보여 준다
+    if (S.screen !== 'wait') {
+      S.phase = 'lobby';
+      if (S.screen !== 'lobby') openLobby(S.note);
+      else updateWaitless();
+    }
+  }
+
+  function updateWaitless() {
+    var rules = document.getElementById('btRules');
+    if (rules) rules.textContent = '이 방 규칙 · ' + ruleText();
   }
 
   function resetRoundForRematch() {
@@ -5063,6 +5145,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       S.me = null;
       S.opp = null;
       S.result = null;
+      clearRoom();
       resetRules();   // 다음에 방을 만들 때는 내 설정으로 돌아간다
       S.phase = 'lobby';
       S.screen = 'none';
@@ -5081,6 +5164,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       }
     }).catch(function (err) {
       S.room = null;
+      clearRoom();
       resetRound();
       G.stopBattle();
       if (thenMenu) { S.active = false; G.showMenu(); }
@@ -5109,6 +5193,7 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
       else if (cmd === 'leave') doLeave(false);
       else if (cmd === 'rematch') doRematch();
       else if (cmd === 'back') {
+        if (S.room) { doLeave(true); return; }   // 방에 들어와 있었다면 서버에서도 나간다(자리만 남기지 않게)
         S.active = false;
         clearTimeout(S.timer);
         S.timer = null;
@@ -5128,9 +5213,27 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
   }
 
   /* ── 시작 ───────────────────────────────────────────────────────── */
+  // 새로고침·앱 전환으로 페이지가 다시 열렸을 때, 내가 아직 들어가 있는 방이 있으면 그 방으로 돌아간다.
+  function tryResume() {
+    var code = savedRoom();
+    if (!code) return;
+    api('room/state').then(function (p) {
+      if (!p || !p.room) { clearRoom(); return; }
+      if (p.room !== code) keepRoom(p.room);
+      S.active = true;
+      S.screen = 'none';
+      S.phase = 'off';
+      S.resume = true;
+      apply(p);
+    }).catch(function () {
+      clearRoom();
+    });
+  }
+
   function init() {
     grab();
     bind();
+    tryResume();
   }
 
   if (document.readyState === 'loading') {

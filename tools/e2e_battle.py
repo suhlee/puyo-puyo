@@ -122,7 +122,9 @@ def main() -> None:
 
             print("[3] 보드·점수 실시간 동기화")
             a.bring_to_front()
-            for _ in range(6):
+            # 한 열에만 쌓으면 6수 만에 그 열이 차서 게임오버가 되므로 열을 옮겨 가며 놓는다
+            for i in range(6):
+                a.keyboard.press("ArrowLeft" if i % 2 else "ArrowRight")
                 a.keyboard.press(" ")
                 a.wait_for_timeout(420)
             before = board_cells(a)

@@ -238,6 +238,44 @@
 
   /* ----------------------------------------------------------- garbage */
 
+  test('방해뿌요: 맞닿은 뿌요가 터지면 같이 사라진다(원작 규칙)', function () {
+    var b = blank();
+    for (var r = 9; r <= 12; r++) put(b, r, 0, 0);   // 빨강 4개
+    put(b, 12, 1, C.OJAMA);                          // 바로 옆 방해뿌요
+    put(b, 8, 0, C.OJAMA);                           // 위에 맞닿은 방해뿌요
+    put(b, 12, 2, 1);                                // 한 칸 떨어짐
+    var res = C.resolveChain(b);
+    eq(res.chain, 1);
+    eq(res.cleared, 4);                              // 방해뿌요는 터진 개수에 안 센다
+    eq(res.steps[0].ojama.length, 2);
+    eq(C.emptyCells(b), 77);                         // 색 4 + 방해 2 가 사라지고 초록 1개만 남는다
+    var left = 0;
+    for (var c = 0; c < 6; c++) for (var rr = 0; rr < 13; rr++) if (b[rr][c] === C.OJAMA) left++;
+    eq(left, 0);
+  });
+
+  test('방해뿌요가 사라지면 위 뿌요가 내려와 연쇄가 이어진다', function () {
+    var b = blank();
+    for (var r = 9; r <= 12; r++) put(b, r, 0, 0);   // 빨강 4개(터짐)
+    put(b, 8, 0, C.OJAMA);                           // 맞닿은 방해뿌요 → 같이 사라짐
+    for (var r2 = 5; r2 <= 7; r2++) put(b, r2, 0, 2); // 그 위 파랑 3개
+    put(b, 12, 1, 1);                                // 받침
+    put(b, 11, 1, 2);                                // 내려온 파랑과 이어질 4번째
+    var res = C.resolveChain(b);
+    eq(res.chain, 2);
+    eq(res.cleared, 8);
+  });
+
+  test('방해뿌요 점수: 방해뿌요를 지워도 점수는 터진 색만큼', function () {
+    var plain = blank();
+    for (var r = 9; r <= 12; r++) put(plain, r, 0, 0);
+    var withOjama = blank();
+    for (var r2 = 9; r2 <= 12; r2++) put(withOjama, r2, 0, 0);
+    put(withOjama, 12, 1, C.OJAMA);
+    put(withOjama, 11, 1, C.OJAMA);
+    eq(C.resolveChain(withOjama).score, C.resolveChain(plain).score);
+  });
+
   test('방해뿌요: 4개 제거 = 1개', function () {
     eq(C.garbageFor(4, 1, false), 1);
   });

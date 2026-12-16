@@ -40,7 +40,7 @@ def main() -> None:
         page.wait_for_timeout(400)
 
         print("[1] 1인 모드 무작위 플레이")
-        page.click("text=시작!")
+        page.click('[data-cmd="start"]')
         page.wait_for_timeout(300)
         for i in range(90):
             act = random.choice(["ArrowLeft", "ArrowRight", "x", "z", " ", "ArrowDown"])
@@ -93,7 +93,7 @@ def main() -> None:
         print("   ", over)
         ok(over["phase"] == "over", "게임오버 진입")
         ok(page.locator("text=다시 하기").count() == 1, "다시 하기 버튼 표시")
-        page.click("text=다시 하기")
+        page.click('[data-cmd="start"]')
         page.wait_for_timeout(400)
         ok(page.evaluate("() => __PUYO__.phase") == "playing", "다시 하기로 재시작")
         ok(page.evaluate("() => __PUYO__.score") == 0, "점수 초기화")
@@ -102,7 +102,7 @@ def main() -> None:
         page.click("#btn-pause")
         page.wait_for_timeout(250)
         ok(page.evaluate("() => __PUYO__.phase") == "paused", "일시정지")
-        page.click("text=계속하기")
+        page.click('[data-cmd="resume"]')
         page.wait_for_timeout(250)
         ok(page.evaluate("() => __PUYO__.phase") == "playing", "계속하기")
         before = page.get_attribute("#btn-bgm", "aria-pressed")
@@ -121,11 +121,11 @@ def main() -> None:
         print("[5] AI 대전")
         page.goto(URL)
         page.wait_for_timeout(300)
-        page.click("text=AI 대전")
+        page.click('[data-cmd="mode:vs"]')
         page.wait_for_timeout(150)
-        page.click("text=어려움")
+        page.click('[data-cmd="diff:hard"]')
         page.wait_for_timeout(100)
-        page.click("text=시작!")
+        page.click('[data-cmd="start"]')
         page.wait_for_timeout(6000)
         vs = page.evaluate("""() => {
           const S = __PUYO__;
@@ -160,9 +160,9 @@ def main() -> None:
         print("[6] 5색 모드")
         page.goto(URL)
         page.wait_for_timeout(300)
-        page.click("text=5색")
+        page.click('[data-cmd="colors:5"]')
         page.wait_for_timeout(120)
-        page.click("text=시작!")
+        page.click('[data-cmd="start"]')
         page.wait_for_timeout(500)
         ok(page.evaluate("() => __PUYO__.colorCount") == 5, "5색 선택 반영")
         maxc = page.evaluate("""() => {
