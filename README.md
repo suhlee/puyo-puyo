@@ -178,6 +178,7 @@ python3 tools/generate_sounds.py   # 사운드 9개 다시 만들기
 │   ├── generate_sounds.py  # BGM·효과음 합성
 │   ├── e2e.py              # 브라우저에서 실제 플레이 점검 (playwright)
 │   ├── e2e_battle.py       # 두 브라우저로 피클 대전 한 판 (playwright)
+│   ├── e2e_play.py         # 390×844 터치로 규칙·조작 점검 + 혼자 하기 끝까지 (playwright)
 │   ├── puyo_e2e_server.py  # 로컬 확인용: 페이지 + backend 한 주소에 띄우기
 │   └── preview.py          # 화면 캡처 (playwright)
 ├── tests/
@@ -207,6 +208,7 @@ python3 tests/battle_flow.py# 페이지 JS 두 벌로 대전 한 판 (브라우�
 python3 tests/page_features.py # 스와이프 감도·퀵턴·NEXT·방해뿌요 아이콘·전멸·위험 X·점수
 python3 tools/e2e.py        # 실제 브라우저에서 무작위 플레이·연쇄·AI 대전·게임오버 점검
 python3 tools/e2e_battle.py # 실제 브라우저 두 대로 피클 대전 한 판(방 만들기→승패→다시 대전)
+python3 tools/e2e_play.py   # 390×844 터치로 스와이프·회전·연쇄 점수·방해뿌요·3열 게임오버 + 한 판 끝까지
 ```
 
 - 규칙 테스트는 `quickjs` 로 `src/puyo-core.js` 를 실제 실행합니다 (`pip install quickjs`).

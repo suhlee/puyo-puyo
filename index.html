@@ -3293,7 +3293,8 @@ body.battle .score-box { min-width: 76px; padding: 3px 8px; }
     $('score').textContent = S.score.toLocaleString('ko-KR');
     $('level').textContent = S.level;
     $('maxChain').textContent = S.chainBest;
-    $('best').textContent = S.best.toLocaleString('ko-KR');
+    // 최고점은 게임이 끝나야 저장되지만, 판 도중에 이미 넘어섰으면 넘어선 점수를 보여 준다
+    $('best').textContent = Math.max(S.best, S.score).toLocaleString('ko-KR');
   }
 
   function updateOjamaUI() {
